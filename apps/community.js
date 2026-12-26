@@ -1,3 +1,14 @@
+/*
+ * @Author: wa154  https://github.com/wq154
+ * @Date: 2026-12-26 02:13:53
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 00:14:46
+ * @FilePath: /petit-plugin/apps/community.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import fs from "node:fs"
 import path from "node:path"
 import { PlanetApp, rule, PREFIX } from "../src/app/base.js"
@@ -19,11 +30,13 @@ import { collectPrices, groupPricesByCrop, groupShopByCode, dedupeShopGroups, pa
 import { fillIcons } from "../src/site/icons.js"
 import { getQuotedImageUrl } from "../src/ocr/image.js"
 import { loadSettings, saveSettings } from "../src/site/settings.js"
-import { getHygToken, fetchMarketHome, fetchGoodsList } from "../src/mys/marketApi.js"
+import { getHygToken, fetchMarketHomeForAccount, fetchGoodsList } from "../src/mys/marketApi.js"
 import { resolveHygAccount, boundRecord } from "../src/mys/context.js"
+import { parseQueryTarget, resolveTargetSelfIdentity, resolveTargetAccount } from "../src/mys/target.js"
 import { recognizeShop } from "../src/ocr/ocr.js"
 import { log } from "../src/utils/logger.js"
 import { EMOJI, setMsgEmojiLike, reactOrReply } from "../src/utils/message.js"
+import { canQueryOthers, othersDeniedMessage } from "../src/utils/permission.js"
 import os from "node:os"
 
 /**
@@ -54,7 +67,7 @@ export class Community extends PlanetApp {
         { reg: rule("商店\\s*识别$"), fnc: "recognizeShopShot" },
         { reg: rule("上传数据(?:\\s*(开|关|开启|关闭|on|off))?$"), fnc: "toggleUpload" },
         { reg: rule("(?:寄售|求购)(?:\\s+(\\S+))?$"), fnc: "tradeList" },
-        { reg: rule("(?:我的|自己)(?:的)?商店$"), fnc: "myShop" },
+        { reg: rule("(?:(?:我的|自己|他的|她的|[Tt][Aa]的|别人|他人)(?:的)?|(?:查看|看))商店(?:\\s*(.+))?$"), fnc: "myShop" },
         { reg: rule("商店(?:\\s+(.+))?$"), fnc: "shop" },
         { reg: rule("排行(?:\\s+(\\S+))?$"), fnc: "ranking" },
         { reg: rule("社区活动(?:\\s+(.+))?$"), fnc: "activity" }
@@ -118,18 +131,11 @@ export class Community extends PlanetApp {
     }
   }
 
-  /** 拉官方市集首页数据，拿不到返回 null */
+  /** 拉官方市集首页数据（带 60s 内存缓存），拿不到返回 null */
   async marketHome(e) {
     const acc = await resolveHygAccount(this.qq(e))
     if (!acc) return null
-    const token = await getHygToken(acc.ck, acc.uid, acc.region)
-    if (!token) return null
-    try {
-      const home = await fetchMarketHome(token)
-      return { ...home, account: acc }
-    } catch {
-      return null
-    }
+    return fetchMarketHomeForAccount(acc)
   }
 
   /** 没有星空码时的统一提示 */
@@ -299,20 +305,76 @@ export class Community extends PlanetApp {
     return this.sendCard(e, priceCard(data), { tag: "price", text: communityText("price", collectPrices(data)) })
   }
 
-  /** p我的商店 —— 只看自己账号的官方市集 */
+  /** p我的商店 [@群友 / QQ / UID / 星空码] —— 看自己或他人的官方市集 */
   async myShop(e) {
     if (!this.enabled) return false
-    const acc = await resolveHygAccount(this.qq(e))
-    if (!acc) {
-      return e.reply("还没绑定米游社账号。发 p绑定ck <Cookie> 先绑定，才能看自己的市集。", false, { at: false })
-    }
-    const home = await this.marketHome(e)
-    if (!home) {
-      return e.reply("取不到市集数据。可能是 Cookie 失效或米游社接口异常，稍后再试。", false, { at: false })
+    const m = this.match(e, rule("(?:(?:我的|自己|他的|她的|[Tt][Aa]的|别人|他人)(?:的)?|(?:查看|看))商店(?:\\s*(.+))?$"))
+    const selfQQ = this.qq(e)
+    const target = parseQueryTarget(e, m?.[1] || "")
+    const askedOther = /(?:他的|她的|ta的|别人|他人)/i.test(this.parse(e))
+    if (target.kind === "invalid" || (askedOther && target.kind === "self")) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      return e.reply("用法：p我的商店 [@群友 / QQ / UID / 星空码]\n例如：p我的商店 @群友 或 p我的商店 VVD7MADJ", false, { at: false })
     }
 
-    // 所有适配器统一出卡片图（原来只在官方 QQBot 渲染，NapCat 只回纯文本）
-    return this.sendCard(e, myMarketCard(home), { tag: "my-market", text: myMarketText(home) })
+    const { isSelf, ownerQQ } = resolveTargetSelfIdentity(target, selfQQ)
+    if (!isSelf && !canQueryOthers(e, ownerQQ || target.value, this.conf?.query?.others)) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      return e.reply(othersDeniedMessage(this.conf?.query?.others, "查看他人商店"), false, { at: false })
+    }
+
+    const resolved = await resolveTargetAccount(target, { selfQQ, conf: this.conf })
+    if (resolved.account) {
+      const home = await fetchMarketHomeForAccount(resolved.account)
+      if (!home) {
+        void setMsgEmojiLike(e, EMOJI.NO)
+        return e.reply(
+          isSelf
+            ? "取不到市集数据。可能是 Cookie 失效或米游社接口异常，稍后再试。"
+            : "取不到对方的市集数据，可能是对方 Cookie 已失效或米游社接口异常。",
+          false,
+          { at: false }
+        )
+      }
+      // 顺手回写最新访问码到 starcode.json，方便后续直接按星空码查到
+      const recordQQ = isSelf ? selfQQ : resolved.ownerQQ
+      if (recordQQ && home.visitCode && getStarCode(recordQQ)?.starCode !== home.visitCode) {
+        setStarCode(recordQQ, home.visitCode, home.player?.nickname || resolved.account.nickname || "", home.player?.uid || resolved.account.uid || "")
+      }
+      return this.sendCard(e, myMarketCard(home, { isOther: !isSelf }), {
+        tag: isSelf ? "my-market" : "other-market",
+        text: myMarketText(home, { isOther: !isSelf })
+      })
+    }
+
+    if (isSelf) {
+      return e.reply("还没绑定米游社账号。发 p绑定ck <Cookie> 先绑定，才能看自己的市集。", false, { at: false })
+    }
+
+    // 对方未绑定米游社 CK 时，若有对应星空码且本机有今日 OCR 识别商店则平滑回退展示
+    const lookupCode =
+      resolved.starCode ||
+      (resolved.ownerQQ ? getStarCode(resolved.ownerQQ)?.starCode : "") ||
+      (target.kind === "qq" ? getStarCode(target.value)?.starCode : "")
+    if (lookupCode) {
+      const localHit = localGroups().find((g) => g.code === lookupCode.toUpperCase())
+      if (localHit) {
+        const hint = `星空码 ${localHit.code} · 本机今日识别记录（对方未绑定米游社 CK）`
+        return this.sendCard(e, shopGalleryCard([localHit], { total: localHit.items.length, pageTotal: localHit.items.length, pageHint: hint }), {
+          tag: "other-shop-local",
+          text: shopText([localHit], hint)
+        })
+      }
+    }
+
+    void setMsgEmojiLike(e, EMOJI.SHRUG)
+    return e.reply(
+      target.kind === "starcode"
+        ? `未在本机找到星空码 ${target.value} 对应的已绑定米游社账号或今日商店记录。`
+        : "对方尚未在本机绑定米游社账号，无法读取其官方市集。",
+      false,
+      { at: false }
+    )
   }
 
   /** p寄售 / p求购 [物品] —— 看别人挂的寄售或求购 */

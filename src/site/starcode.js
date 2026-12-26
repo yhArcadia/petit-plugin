@@ -1,3 +1,14 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-21 19:13:50
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 00:19:39
+ * @FilePath: /petit-plugin/src/site/starcode.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import fs from "node:fs"
 import path from "node:path"
 import { pluginRoot } from "../config/config.js"
@@ -30,6 +41,19 @@ export function isValidStarCode(code) {
 export function getStarCode(qq) {
   const rec = readAll()[String(qq)]
   return rec?.starCode ? rec : null
+}
+
+/** 按星空码反查本机已绑定的用户记录（不区分大小写） */
+export function findStarCodeOwner(code) {
+  const norm = String(code || "").trim().toUpperCase()
+  if (!norm) return null
+  const db = readAll()
+  for (const [qq, rec] of Object.entries(db)) {
+    if (String(rec?.starCode || "").trim().toUpperCase() === norm) {
+      return { qq, ...rec }
+    }
+  }
+  return null
 }
 
 export function setStarCode(qq, starCode, gameName = "", uid = "") {

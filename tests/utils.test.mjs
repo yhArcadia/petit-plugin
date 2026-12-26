@@ -2,12 +2,13 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 23:03:08
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-26 23:15:36
+ * @LastEditTime: 2026-12-27 00:20:25
  * @FilePath: /petit-plugin/tests/utils.test.mjs
  * @Description: 
  * 
  * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
  */
+
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -16,6 +17,7 @@ import { fileURLToPath } from "node:url"
 import { getPluginInfo, getPluginVersion } from "../src/utils/version.js"
 import { log, LOG_PREFIX, redactSecrets, containsCookieSecret } from "../src/utils/logger.js"
 import { EMOJI, setMsgEmojiLike, recallMessage, reactOrReply, extractMessageIds, mentionedUserId } from "../src/utils/message.js"
+import { normalizeOthersPolicy, canQueryOthers, othersDeniedMessage } from "../src/utils/permission.js"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -322,4 +324,42 @@ test("globalThis.logger is centralized in src/utils/logger.js and scripts/instal
     const src = fs.readFileSync(path.join(ROOT, rel), "utf8")
     assert.doesNotMatch(src, /globalThis\.logger/, `${rel} should use src/utils/logger.js`)
   }
+})
+
+test("permission policy handles 4 tiers, legacy booleans, and self bypass", () => {
+  assert.equal(normalizeOthersPolicy(undefined), "all")
+  assert.equal(normalizeOthersPolicy(false), "off")
+  assert.equal(normalizeOthersPolicy(true), "all")
+  assert.equal(normalizeOthersPolicy("ADMIN"), "admin")
+  assert.equal(normalizeOthersPolicy("master"), "master")
+  assert.equal(normalizeOthersPolicy("unknown"), "off")
+
+  const normalUser = { user_id: "1001", isMaster: false, sender: { role: "member" } }
+  const groupAdmin = { user_id: "1002", isMaster: false, sender: { role: "admin" } }
+  const masterUser = { user_id: "1003", isMaster: true, sender: { role: "member" } }
+
+  // 查自己永远放行
+  assert.equal(canQueryOthers(normalUser, "1001", "off"), true)
+
+  // off / false：全员禁止查他人
+  assert.equal(canQueryOthers(masterUser, "9999", "off"), false)
+  assert.equal(canQueryOthers(masterUser, "9999", false), false)
+
+  // master：仅主人可查
+  assert.equal(canQueryOthers(normalUser, "9999", "master"), false)
+  assert.equal(canQueryOthers(groupAdmin, "9999", "master"), false)
+  assert.equal(canQueryOthers(masterUser, "9999", "master"), true)
+
+  // admin：群管/群主/主人可查
+  assert.equal(canQueryOthers(normalUser, "9999", "admin"), false)
+  assert.equal(canQueryOthers(groupAdmin, "9999", "admin"), true)
+  assert.equal(canQueryOthers(masterUser, "9999", "admin"), true)
+
+  // all / true：全员可查
+  assert.equal(canQueryOthers(normalUser, "9999", "all"), true)
+  assert.equal(canQueryOthers(normalUser, "9999", true), true)
+
+  assert.match(othersDeniedMessage("off", "查看他人商店"), /query\.others/)
+  assert.match(othersDeniedMessage("master", "查看他人商店"), /Bot 主人/)
+  assert.match(othersDeniedMessage("admin", "查看他人商店"), /管理员/)
 })

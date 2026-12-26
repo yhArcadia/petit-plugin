@@ -1,3 +1,14 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-26 01:23:27
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 00:19:19
+ * @FilePath: /petit-plugin/src/render/marketCard.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import { shell, esc, suiqianIcon } from "./theme.js"
 
 /**
@@ -237,8 +248,8 @@ export function marketShopCard(home) {
   })
 }
 
-/** 我自己的市集：访问码 + 菜价 / 种子 / 商品 */
-export function myMarketCard(home) {
+/** 我自己的/他人的官方市集：访问码 + 菜价 / 种子 / 商品 */
+export function myMarketCard(home, { isOther = false } = {}) {
   const { player, crops = [], seeds = [], goods = [], countdown = {}, visitCode = "" } = home
   const remain = (s) => {
     const n = Number(s)
@@ -254,9 +265,10 @@ export function myMarketCard(home) {
       ${list.length ? `<div class="shop-grid">${renderShopItems(list, { unit, ...opts })}</div>` : `<div class="n" style="color:var(--pp-ink-3);font-size:24px;padding:8px 4px">${esc(tip)}</div>`}
     </div>`
 
+  const heroTitle = player?.nickname || (isOther ? "他人市集" : "我的市集")
   const body = `
   <div class="main">
-    ${hero(player?.avatar_url, player?.nickname || "我的市集", `UID ${player?.uid || "—"} · 官方市集实时同步`, visitCode)}
+    ${hero(player?.avatar_url, heroTitle, `UID ${player?.uid || "—"} · 官方市集实时同步`, visitCode)}
     ${block("菜价", crops.slice().sort((a, b) => b.price - a.price), "碎钱", "今天还没上架作物", { highlightTop: true, fallbackIcon: "🌾" })}
     ${block("种子", seeds, "碎钱", "种子铺今天没货", { fallbackIcon: "🌱" })}
     ${block("商品", goods, "碎钱", "商品柜今天没货", { fallbackIcon: "📦" })}
@@ -265,7 +277,7 @@ export function myMarketCard(home) {
 
   return shell({
     title: "星布谷地",
-    small: "我的商店",
+    small: isOther ? "他人商店" : "我的商店",
     side: remain(countdown.crop) ? `${remain(countdown.crop)}后刷新` : "",
     scene: "market",
     body,
@@ -274,10 +286,11 @@ export function myMarketCard(home) {
   })
 }
 
-/** 我的市集纯文本 */
-export function myMarketText(home) {
+/** 我的/他人市集纯文本 */
+export function myMarketText(home, { isOther = false } = {}) {
   const { player, crops = [], seeds = [], goods = [], countdown = {}, visitCode = "" } = home
-  const lines = [`【我的市集】${player?.nickname || ""}　UID ${player?.uid || "—"}`, `访问码：${visitCode || "—"}`, ""]
+  const label = isOther ? (player?.nickname ? `${player.nickname}的市集` : "他人市集") : "我的市集"
+  const lines = [`【${label}】${!isOther && player?.nickname ? `${player.nickname}　` : ""}UID ${player?.uid || "—"}`, `访问码：${visitCode || "—"}`, ""]
   const put = (title, list, tip) => {
     lines.push(`${title}（${list.length}）`)
     if (!list.length) lines.push(`  ${tip}`)

@@ -1,3 +1,14 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 00:15:54
+ * @FilePath: /petit-plugin/src/mys/context.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import fs from "node:fs"
 import path from "node:path"
 import { pluginRoot } from "../config/config.js"
@@ -112,11 +123,32 @@ export async function resolveHygAccount(qq) {
   return fallback
 }
 
+/** 在本机 p绑定ck 记录中按星布谷地 UID 查找账号（纯本地读取） */
+export function findBoundByUid(uid) {
+  const target = String(uid || "").trim()
+  if (!target) return null
+  const db = loadBind()
+  for (const rec of Object.values(db)) {
+    if (rec?.ck && String(rec.uid || "") === target) {
+      return {
+        ck: rec.ck,
+        ltuid: rec.ltuid || ltuidOf(rec.ck),
+        uid: rec.uid,
+        region: rec.region || "prod_gf_cn",
+        nickname: rec.nickname || ""
+      }
+    }
+  }
+  return null
+}
+
 /**
  * 在本机全部 cookie 里按 UID 找别人的星布谷地账号。
- * 会逐个用他人 Cookie 发请求，只应在配置 query.others 开启时使用。
+ * 优先查本地 bind.json，未命中时再逐个使用本机他人 Cookie 匹配，只应在配置 query.others 允许时调用。
  */
 export async function findAccountByUid(cfg, uid, { max = 40 } = {}) {
+  const bound = findBoundByUid(uid)
+  if (bound) return bound
   for (const c of localCookies(cfg, { max })) {
     try {
       const roles = await rolesByCookie(c.ck)

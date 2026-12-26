@@ -1,4 +1,10 @@
-/**
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 00:16:42
+ * @FilePath: /petit-plugin/src/mys/marketApi.js
+ * @Description: 
  * 米游社星布谷地「好星友市集」官方接口
  *
  * 菜价、商店、访问码（星空码）都能直接从游戏官方接口取，不需要玩家上传。
@@ -11,6 +17,11 @@
  *   - badge 请求里不能夹带旧的 e_hyg_token，否则服务端把旧 token 原样回显
  *   - 市集请求不带 DS、不带 x-rpc-device_id / device_fp，带上会判 -100
  *   - badge 登录太频繁会让新 token 立刻失效，必须缓存并限流
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+/**
+ 
  */
 import { APP_VERSION, UA_MOBILE } from "./constants.js"
 
@@ -28,6 +39,11 @@ const inflight = new Map()
 
 const TTL_OK = 25 * 60 * 1000
 const TTL_FAIL = 60 * 1000
+const TTL_HOME = 60 * 1000
+
+/** 市集首页短时缓存（region:uid -> { home, at }）与并发去重，防群内多人查同一人商店触发限流 */
+const homeCache = new Map()
+const homeInflight = new Map()
 
 /** 去掉 Cookie 里的 e_hyg_token */
 export function stripHygToken(ck) {
@@ -214,7 +230,46 @@ export async function fetchFilterOptions(token, { dictType = "crop", offset = 0,
   )
 }
 
+/**
+ * 按账号拉取官方市集首页（内置 60 秒内存缓存与并发去重，保护高频查询时的账号安全）
+ */
+export async function fetchMarketHomeForAccount(account, { ttlMs = TTL_HOME, force = false } = {}) {
+  if (!account?.ck || !account?.uid) return null
+  const region = account.region || "prod_gf_cn"
+  const key = `${region}:${account.uid}`
+  const now = Date.now()
+
+  if (!force) {
+    const cached = homeCache.get(key)
+    if (cached && now - cached.at < ttlMs) return cached.home
+    if (homeInflight.has(key)) return await homeInflight.get(key)
+  }
+
+  const task = (async () => {
+    const token = await getHygToken(account.ck, account.uid, region)
+    if (!token) return null
+    try {
+      const home = await fetchMarketHome(token)
+      const enriched = { ...home, account }
+      if (homeCache.size >= 64 && !homeCache.has(key)) {
+        homeCache.delete(homeCache.keys().next().value)
+      }
+      homeCache.set(key, { home: enriched, at: Date.now() })
+      return enriched
+    } catch {
+      return null
+    } finally {
+      homeInflight.delete(key)
+    }
+  })()
+
+  homeInflight.set(key, task)
+  return await task
+}
+
 export function clearTokenCache() {
   tokenCache.clear()
   failCache.clear()
+  homeCache.clear()
+  homeInflight.clear()
 }

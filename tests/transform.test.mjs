@@ -1,3 +1,14 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-26 02:13:53
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 00:20:08
+ * @FilePath: /petit-plugin/tests/transform.test.mjs
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
+
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -95,7 +106,7 @@ test("paginateGroups splits by item count without breaking up a group", () => {
 test("myShop and recognizeShopShot use sendCard across all adapters", () => {
   const src = fs.readFileSync(path.join(ROOT, "apps/community.js"), "utf8")
   const myShopBlock = src.slice(src.indexOf("async myShop("), src.indexOf("async tradeList("))
-  assert.match(myShopBlock, /this\.sendCard\(e,\s*myMarketCard\(home\)/)
+  assert.match(myShopBlock, /this\.sendCard\(e,\s*myMarketCard\(home/)
   assert.doesNotMatch(myShopBlock, /isQBot/)
 
   const ocrBlock = src.slice(src.indexOf("async recognizeShopShot("), src.indexOf("\n  uploadInBackground("))

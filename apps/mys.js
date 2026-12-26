@@ -1,3 +1,13 @@
+/*
+ * @Author: wa154  https://github.com/wq154
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 00:13:28
+ * @FilePath: /petit-plugin/apps/mys.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
 import fs from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -8,9 +18,11 @@ import { fetchPlanetAll, cacheNpcIcon, cacheAvatar, regionName, exchangeCdkey } 
 import { allCodes } from "../src/codex/store.js"
 import { isExpired } from "../src/site/time.js"
 import { rolesByCookie, HYG_BIZ } from "../src/mys/account.js"
-import { resolveHygAccount, setBoundRecord, removeBoundRecord, findAccountByUid } from "../src/mys/context.js"
+import { resolveHygAccount, setBoundRecord, removeBoundRecord } from "../src/mys/context.js"
+import { parseQueryTarget, resolveTargetSelfIdentity, resolveTargetAccount } from "../src/mys/target.js"
 import { log, containsCookieSecret } from "../src/utils/logger.js"
 import { EMOJI, setMsgEmojiLike, recallMessage, reactOrReply } from "../src/utils/message.js"
+import { canQueryOthers, othersDeniedMessage } from "../src/utils/permission.js"
 
 /** 万象收藏分类图标/配色 */
 const CAT_ICON = { 1: "🐾", 2: "🌱", 3: "🍲", 4: "🪑", 5: "👕", 6: "🧳" }
@@ -33,7 +45,7 @@ export class Mys extends PlanetApp {
         { reg: rule("(?:绑定\\s*(?:ck|cookie)|ck\\s*绑定)\\s+([\\s\\S]+)$"), fnc: "bindCookie" },
         { reg: rule("(?:绑定|设置)[\\s\\S]*(?:cookie_token|ltoken|stoken|ltuid|account_id|e_hyg_token)\\s*[=＝][\\s\\S]*$"), fnc: "interceptMisplacedCookie" },
         { reg: rule("(?:解绑|删除)\\s*(?:ck|cookie)$"), fnc: "unbindCookie" },
-        { reg: rule("(?:米游社资料|资料|战绩|名片)(?:\\s+(\\d{6,12}))?$"), fnc: "profile" },
+        { reg: rule("(?:米游社资料|资料|战绩|名片)(?:\\s*(.+))?$"), fnc: "profile" },
         { reg: rule("(?:一键兑换|全部兑换|兑换全部|兑换码一键(?:使用|兑换)|一键使用兑换码)$"), fnc: "redeemAll" },
         { reg: rule("(?:兑换码使用|使用兑换码|兑换|cdk-u)(?:\\s+(\\S+))?$"), fnc: "redeemOne" },
         { reg: rule("(?:米游社)?签到奖励$"), fnc: "signCalendar" },
@@ -135,30 +147,33 @@ export class Mys extends PlanetApp {
     return resolveHygAccount(this.key(e))
   }
 
-  /** p资料 / p名片 */
+  /** p资料 / p名片 [@群友 / QQ / UID / 星空码] */
   async profile(e) {
     if (!this.enabled) return false
-    const uidArg = (this.match(e, rule("(?:米游社资料|资料|战绩|名片)(?:\\s+(\\d{6,12}))?$"))?.[1] || "").trim()
-
-    let ctx = await this.resolveCookie(e)
-    if (uidArg && (!ctx || ctx.uid !== uidArg)) {
-      // 查他人 UID 需要拿本机其他人的 Cookie 发请求，默认关闭（配置 query.others 开启）
-      if (!this.conf?.query?.others) {
-        return e.reply(
-          ["只能查询自己绑定的账号。", "查询他人 UID 需要管理员在 config/config.yaml 中开启 query.others。"].join("\n"),
-          false,
-          { at: false }
-        )
-      }
-      ctx = (await findAccountByUid(this.conf, uidArg)) || ctx
+    const rawArg = (this.match(e, rule("(?:米游社资料|资料|战绩|名片)(?:\\s*(.+))?$"))?.[1] || "").trim()
+    const selfQQ = this.key(e)
+    const target = parseQueryTarget(e, rawArg)
+    if (target.kind === "invalid") {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      return e.reply("用法：p名片 [@群友 / QQ / UID / 星空码]", false, { at: false })
     }
+
+    const { isSelf, ownerQQ } = resolveTargetSelfIdentity(target, selfQQ)
+    if (!isSelf && !canQueryOthers(e, ownerQQ || target.value, this.conf?.query?.others)) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      return e.reply(othersDeniedMessage(this.conf?.query?.others, "查询他人资料"), false, { at: false })
+    }
+
+    const { account: ctx } = await resolveTargetAccount(target, { selfQQ, conf: this.conf })
     if (!ctx) {
       return e.reply(
-        [
-          "还没绑定米游社 Cookie。",
-          "发 p绑定ck <Cookie> 绑定后就能查星球名片和签到。",
-          "（也可以先在本机绑定过 Cookie 的号里自动找）"
-        ].join("\n"),
+        isSelf
+          ? [
+              "还没绑定米游社 Cookie。",
+              "发 p绑定ck <Cookie> 绑定后就能查星球名片和签到。",
+              "（也可以先在本机绑定过 Cookie 的号里自动找）"
+            ].join("\n")
+          : "对方尚未在本机绑定米游社账号，无法查询其星球名片。",
         false,
         { at: false }
       )

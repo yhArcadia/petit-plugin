@@ -1,3 +1,14 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 00:19:56
+ * @FilePath: /petit-plugin/tests/mysAccount.test.mjs
+ * @Description: 测试mys账号相关函数
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
+
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -5,6 +16,9 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { rolesByCookie } from "../src/mys/account.js"
 import { bizOfRegion, deviceIdOf, fetchPlanetAll } from "../src/mys/hygApi.js"
+import { fetchMarketHomeForAccount, clearTokenCache } from "../src/mys/marketApi.js"
+import { parseQueryTarget, resolveTargetSelfIdentity, resolveTargetAccount } from "../src/mys/target.js"
+import { myMarketCard, myMarketText } from "../src/render/marketCard.js"
 import { APP_VERSION } from "../src/mys/constants.js"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -91,4 +105,138 @@ test("exchangeCdkey no longer hard-codes hyg_cn", () => {
   const src = fs.readFileSync(path.join(ROOT, "src/mys/hygApi.js"), "utf8")
   assert.doesNotMatch(src, /GAME_BIZ_CN/)
   assert.match(src, /bizOfRegion\(region\)/)
+})
+
+test("parseQueryTarget and resolveTargetAccount support @mention, QQ, UID, starcode, and self detection", async () => {
+  assert.deepEqual(parseQueryTarget({ user_id: "1001" }, ""), { kind: "self", value: "1001", isSelf: true })
+  assert.deepEqual(parseQueryTarget({ user_id: "1001", self_id: "9000", at: "2002" }, "@小明"), {
+    kind: "qq",
+    value: "2002",
+    isSelf: false
+  })
+  assert.deepEqual(parseQueryTarget({ user_id: "1001" }, "vvd7madj"), {
+    kind: "starcode",
+    value: "VVD7MADJ",
+    isSelf: false
+  })
+  assert.deepEqual(parseQueryTarget({ user_id: "1001" }, "123456789"), {
+    kind: "number",
+    value: "123456789",
+    isSelf: false
+  })
+  assert.equal(parseQueryTarget({ user_id: "1001" }, "不是合法目标!").kind, "invalid")
+
+  // 本人 UID / 本人星空码自动识别为 isSelf
+  const selfByUid = resolveTargetSelfIdentity(
+    { kind: "number", value: "123456789", isSelf: false },
+    "1001",
+    { boundRecord: () => ({ uid: "123456789" }) }
+  )
+  assert.equal(selfByUid.isSelf, true)
+
+  const selfByCode = resolveTargetSelfIdentity(
+    { kind: "starcode", value: "VVD7MADJ", isSelf: false },
+    "1001",
+    { findStarCodeOwner: () => ({ qq: "1001", starCode: "VVD7MADJ" }) }
+  )
+  assert.equal(selfByCode.isSelf, true)
+
+  // 按星空码与 UID 解析目标账号
+  const fakeAcc = { ck: "ltuid=2; ltoken=x", uid: "888888", region: "prod_gf_cn", nickname: "星友" }
+  const byStar = await resolveTargetAccount(
+    { kind: "starcode", value: "VVD7MADJ", isSelf: false },
+    {
+      selfQQ: "1001",
+      deps: {
+        findStarCodeOwner: () => ({ qq: "2002", starCode: "VVD7MADJ" }),
+        resolveHygAccount: async (qq) => (qq === "2002" ? fakeAcc : null)
+      }
+    }
+  )
+  assert.equal(byStar.account?.uid, "888888")
+  assert.equal(byStar.ownerQQ, "2002")
+
+  const byUid = await resolveTargetAccount(
+    { kind: "number", value: "888888", isSelf: false },
+    {
+      selfQQ: "1001",
+      deps: {
+        boundRecord: () => null,
+        resolveHygAccount: async () => null,
+        findBoundByUid: (uid) => (uid === "888888" ? fakeAcc : null),
+        findAccountByUid: async () => null
+      }
+    }
+  )
+  assert.equal(byUid.account?.uid, "888888")
+})
+
+test("fetchMarketHomeForAccount caches responses per account and myMarketCard supports isOther", async () => {
+  clearTokenCache()
+  let homeHits = 0
+  const acc = { ck: "ltuid=3001; ltoken=tok", uid: "777001", region: "prod_gf_cn", nickname: "邻星" }
+
+  await withFetch(
+    async (url) => {
+      if (String(url).includes("/common/badge/v1/login/account")) {
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers({ "set-cookie": "e_hyg_token=test_hyg_tok; Path=/" }),
+          json: async () => ({ retcode: 0 })
+        }
+      }
+      homeHits++
+      return json({
+        retcode: 0,
+        data: {
+          player: { uid: "777001", nickname: "邻星", avatar_url: "" },
+          crops: [{ item_id: 1, name: "番茄", price: 180, icon_url: "" }],
+          seeds: [],
+          goods: [{ item_id: 2, name: "小木桌", price: 600, count: 1, icon_url: "" }],
+          visit_code: { code: "ABCD1234", available: true },
+          crop_countdown: { remain_seconds: 3600 },
+          goods_countdown: { remain_seconds: 7200 }
+        }
+      })
+    },
+    async () => {
+      const [h1, h2] = await Promise.all([
+        fetchMarketHomeForAccount(acc),
+        fetchMarketHomeForAccount(acc)
+      ])
+      const h3 = await fetchMarketHomeForAccount(acc)
+      assert.equal(homeHits, 1)
+      assert.equal(h1?.visitCode, "ABCD1234")
+      assert.equal(h2?.visitCode, "ABCD1234")
+      assert.equal(h3?.visitCode, "ABCD1234")
+
+      const otherHtml = myMarketCard(h1, { isOther: true })
+      assert.match(otherHtml, /他人商店/)
+      assert.match(otherHtml, /邻星/)
+      const otherText = myMarketText(h1, { isOther: true })
+      assert.match(otherText, /【邻星的市集】/)
+      assert.match(otherText, /ABCD1234/)
+    }
+  )
+  clearTokenCache()
+})
+
+test("myShop rule matches self/other queries without hijacking p商店", () => {
+  const src = fs.readFileSync(path.join(ROOT, "apps/community.js"), "utf8")
+  const m = src.match(/rule\("([^"]+)"\),\s*fnc:\s*"myShop"/)
+  assert.ok(m)
+  const prefix = String.raw`^(?:p(?![A-Za-z])|P(?![A-Za-z])|planet(?![A-Za-z])|Planet(?![A-Za-z])|#星布谷地|#星布|#星谷|#杏鲍菇)`
+  const re = new RegExp(`${prefix}\\s*${m[1].replace(/\\\\/g, "\\")}`)
+
+  assert.equal(re.test("p我的商店"), true)
+  assert.equal(re.test("p我的商店 VVD7MADJ"), true)
+  assert.equal(re.test("p他的商店 123456"), true)
+  assert.equal(re.test("p她的商店"), true)
+  assert.equal(re.test("p TA的商店"), true)
+  assert.equal(re.test("#星布TA的商店"), true)
+  assert.equal(re.test("p查看商店 VVD7MADJ"), true)
+  assert.equal(re.test("p商店"), false)
+  assert.equal(re.test("p商店 2 番茄"), false)
+  assert.equal(re.test("p商店 识别"), false)
 })

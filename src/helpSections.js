@@ -52,7 +52,7 @@ export const HELP_SECTIONS = [
       { cmd: "p菜价 [作物]", desc: "官方市集今日菜价" },
       { cmd: "p菜价榜 [前N名]", desc: "最高报价排行" },
       { cmd: "p商店 [页码] [关键词]", desc: "全服商店 / 去重分页" },
-      { cmd: "p我的商店", desc: "自己的市集数据" },
+      { cmd: "p我的商店 [@群友/码]", desc: "官方市集（支持查他人商店）" },
       { cmd: "p商店 识别", desc: "引用截图识别商品" },
       { cmd: "p寄售 / p求购 [物品]", desc: "查看全服寄售 / 求购" },
       { cmd: "p排行", desc: "巨物体型排行；p社区活动 看活动" }
@@ -75,7 +75,7 @@ export const HELP_SECTIONS = [
     icon: "🌐",
     items: [
       { cmd: "p绑定ck <Cookie>", desc: "绑定米游社账号" },
-      { cmd: "p名片 / p资料", desc: "星球名片 / 资料" },
+      { cmd: "p名片 / p资料 [@群友]", desc: "星球名片 / 资料" },
       { cmd: "p签到 / p签到奖励", desc: "每日签到 / 日历" },
       { cmd: "p日常 / p打卡 <编号…>", desc: "每日打卡清单 / 进行打卡" },
       { cmd: "p兑换码", desc: "可用兑换码" },
