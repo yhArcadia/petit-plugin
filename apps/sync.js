@@ -26,7 +26,7 @@ export class Sync extends PlanetApp {
       task: [
         // 每天 6 点清掉前一天的本地商店识别数据（商店每日刷新）
         {
-          name: "[planet-plugin]本地商店数据清理",
+          name: "[petit-plugin]本地商店数据清理",
           cron: "0 0 6 * * ?",
           fnc: () => {
             const n = pruneShops()
@@ -37,7 +37,7 @@ export class Sync extends PlanetApp {
           ? []
           : [
               {
-                name: "[planet-plugin]图鉴数据自动同步",
+                name: "[petit-plugin]图鉴数据自动同步",
                 cron: conf.cron || "0 10 4 * * ?",
                 fnc: () => this.runSync(false)
               }

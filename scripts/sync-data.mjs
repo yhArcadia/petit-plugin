@@ -12,7 +12,7 @@ import { cstDate } from "../src/site/time.js"
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const CODEX = path.join(ROOT, "data", "codex")
 const STATE = path.join(CODEX, "sync-state.json")
-const UA = "planet-plugin/0.9 (data sync; low rate)"
+const UA = "petit-plugin/1.0 (data sync; low rate)"
 const BASE = "https://xinggu.i7f.cn/api"
 const HOLYFOX_CODES_URL = "https://petiti-planet.holyfox.net/api/codes"
 

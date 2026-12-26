@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import YAML from "yaml"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-/** 插件根目录（plugins/planet-plugin） */
+/** 插件根目录（plugins/petit-plugin） */
 export const pluginRoot = path.resolve(__dirname, "..", "..")
 
 const CONFIG_DIR = path.join(pluginRoot, "config")

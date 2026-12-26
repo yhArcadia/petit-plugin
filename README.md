@@ -1,10 +1,12 @@
-# planet-plugin · 星布谷地助手
+# petit-plugin · 星布谷地助手
 
-《星布谷地》（Petit Planet）的 Yunzai 插件，提供图鉴、星屿、市集、社区、米游社和兑换码查询。
+> 本项目基于 [wq154](https://github.com/wq154) 的奠基工作从[wq154/planet-plugin](https://github.com/wq154/planet-plugin)（MIT License）派生并独立演进。
+
+《星布谷地》（Petit Planet）的 Yunzai 插件，提供图鉴、星屿、每日日常清单、市集、社区、米游社和兑换码查询。
 
 支持 **TRSS-Yunzai** 与 **Yunzai-Bot**。纯 JavaScript，无 npm 依赖。
 
-![version](https://img.shields.io/badge/version-2.3.0-6b9f62)
+![version](https://img.shields.io/badge/version-1.0.0-6b9f62)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![node](https://img.shields.io/badge/node-%3E%3D18-2f7d57)
 
@@ -20,6 +22,7 @@
 - **星屿查询**：星屿列表、单岛产出、特产反查
 - **市集与社区**：今日菜价、菜价榜、格连商店、寄售、求购、巨物体型排行、社区活动
 - **官方市集**：自动读取访问码，支持 `p我的商店` 查看自己的市集
+- **每日日常清单**：`p日常` 打卡清单，北京时间 06:00 自动重置，支持批量打卡、长期忽略、自定义项及米游社签到/入住友邻联动
 - **米游社**：绑定 Cookie 后查看星球名片、签到、签到奖励
 - **兑换码**：查询、单个兑换、一键兑换全部未使用兑换码
 - **截图识别**：引用商店截图，本地 OCR 自动识别商品并匹配图鉴图标
@@ -32,7 +35,7 @@
 进入 Yunzai 根目录：
 
 ```bash
-git clone https://github.com/wq154/planet-plugin.git ./plugins/planet-plugin
+git clone https://github.com/yhArcadia/petit-plugin.git ./plugins/petit-plugin
 ```
 
 重启 Yunzai 即可。插件没有 npm 依赖，不需要 `pnpm install`。
@@ -139,6 +142,7 @@ p花卉列表       p菜谱列表       p友邻列表       p作物列表
 | `p战绩 [uid]` | 同 `p资料` |
 | `p签到` | 星布谷地每日签到 |
 | `p签到奖励` | 本月签到奖励日历 |
+| `p日常` | 每日日常打卡清单（早 6 点重置，支持 `完成`/`取消`/`忽略`/`恢复`/`添加`/`删除`/`同步友邻`） |
 
 Cookie 需要包含 `ltoken` 和 `ltuid`，建议私聊发送。
 
@@ -169,7 +173,7 @@ Cookie 需要包含 `ltoken` 和 `ltuid`，建议私聊发送。
 
 ## 配置
 
-编辑 `plugins/planet-plugin/config/config.yaml`：
+编辑 `plugins/petit-plugin/config/config.yaml`：
 
 ```yaml
 enabled: true          # 是否启用
@@ -180,15 +184,20 @@ render:
   timeout: 20000       # 截图超时（毫秒）
   fallbackText: true   # 渲染失败回退文本
   scale: 2             # 清晰度倍率
+  imageCache: true     # 外链图标按需本地懒缓存（data/img-cache/）
 
 sync:
   enabled: true             # 数据自动同步
   cron: "0 10 4 * * ?"      # 每天 04:10
+  githubProxy: ""           # 可选 GitHub 加速前缀（用于 MaaPetit raw 拉取）
 
 mys:
   cookie: ""        # 直接填米游社 Cookie
   cookieFile: ""    # 或指向 cookie 文件
   cookieDir: ""     # 或指向 cookie 目录
+
+query:
+  others: false     # 是否允许 p资料 <uid> 遍历本机他人 Cookie 查询
 ```
 
 第一次运行会自动生成 `config/config.yaml`。
@@ -258,11 +267,12 @@ pip install rapidocr_onnxruntime
 ## 目录结构
 
 ```
-planet-plugin/
+petit-plugin/
 ├── index.js                 插件入口，动态加载 apps/
 ├── apps/
 │   ├── codex.js             图鉴、星屿、兑换码
 │   ├── community.js         菜价、商店、排行、活动
+│   ├── daily.js             每日日常清单（p日常）
 │   ├── help.js              帮助
 │   ├── mys.js               米游社
 │   └── sync.js              数据同步与定时任务
@@ -270,9 +280,10 @@ planet-plugin/
 │   ├── app/base.js          插件基类：前缀解析、出图、文本回退
 │   ├── codex/store.js       图鉴数据索引
 │   ├── config/config.js     配置读取
+│   ├── daily/store.js       日常清单状态与持久化
 │   ├── mys/                 米游社账号与接口
-│   ├── site/                社区接口
-│   └── render/              卡片与渲染
+│   ├── site/                社区接口与数据整理
+│   └── render/              卡片、图标缓存与渲染
 ├── data/codex/              图鉴数据
 ├── scripts/                 同步与安装脚本
 └── config/default.yaml      默认配置

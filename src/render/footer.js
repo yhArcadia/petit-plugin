@@ -3,7 +3,7 @@
  * @Date: 2026-12-25 21:18:27
  * @LastEditors: 渔火Arcadia
  * @LastEditTime: 2026-12-25 22:22:39
- * @FilePath: /planet-plugin/src/render/footer.js
+ * @FilePath: /petit-plugin/src/render/footer.js
  * @Description: 
  * 
  * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
@@ -36,7 +36,7 @@ export function pluginFooter() {
     version: ""
   })
   const pluginPkg = readPkg(path.join(pluginRoot, "package.json"), {
-    name: "planet-plugin",
+    name: "petit-plugin",
     version: ""
   })
   const hostPart = hostPkg.version ? `${hostPkg.name} v${hostPkg.version}` : hostPkg.name

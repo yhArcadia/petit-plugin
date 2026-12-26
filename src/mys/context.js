@@ -60,7 +60,7 @@ export function removeBoundRecord(qq) {
  */
 export async function genshinPetUid(qq) {
   try {
-    // 本文件位于 plugins/planet-plugin/src/mys/，genshin 与本插件同级
+    // 本文件位于 plugins/petit-plugin/src/mys/，genshin 与本插件同级
     const { default: NoteUser } = await import("../../../genshin/model/mys/NoteUser.js")
     const user = await NoteUser?.create?.(qq)
     if (!user || typeof user.gameKey !== "function") return ""

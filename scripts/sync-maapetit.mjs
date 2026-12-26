@@ -17,7 +17,7 @@ const OUT = path.join(ROOT, "data", "maapetit")
 const STATE = path.join(OUT, "sync-state.json")
 const REPO = "architect9331/MaaPetit"
 const BRANCH = "main"
-const UA = "planet-plugin/2.3 (data sync; low rate)"
+const UA = "petit-plugin/1.0 (data sync; low rate)"
 
 const args = process.argv.slice(2)
 const FORCE = args.includes("--force")

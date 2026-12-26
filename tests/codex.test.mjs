@@ -3,7 +3,7 @@
  * @Date: 2026-12-21 22:12:13
  * @LastEditors: 渔火Arcadia
  * @LastEditTime: 2026-12-21 22:17:59
- * @FilePath: /planet-plugin/tests/codex.test.mjs
+ * @FilePath: /petit-plugin/tests/codex.test.mjs
  * @Description: 
  * 
  * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 

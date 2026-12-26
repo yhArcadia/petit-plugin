@@ -3,7 +3,7 @@
  * 所有提交都会带上星空码、UID 与昵称，由站点审核后公开。
  */
 const BASE = "https://xbgd.sanha2333.cn/api"
-const UA = "planet-plugin/1.3 (yunzai)"
+const UA = "petit-plugin/1.0 (yunzai)"
 
 async function post(path, body, { timeout = 15000 } = {}) {
   const ac = new AbortController()

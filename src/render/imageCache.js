@@ -11,7 +11,7 @@ const DEFAULT_MAX_FILE_BYTES = 5 * 1024 * 1024
 const DEFAULT_MAX_FILES = 2000
 const DEFAULT_MAX_BYTES = 200 * 1024 * 1024
 const PRUNE_INTERVAL_MS = 3600 * 1000
-const UA = "planet-plugin/2.3 (image-cache)"
+const UA = "petit-plugin/1.0 (image-cache)"
 
 const ALLOWED_EXT = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".avif"])
 const CONTENT_EXT = {

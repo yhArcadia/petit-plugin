@@ -5,7 +5,7 @@
  * 内置短 TTL 内存缓存、并发去重（inflight）与 Stale-on-Error 旧数据兜底。
  */
 const BASE = "https://xbgd.sanha2333.cn/api"
-const UA = "planet-plugin/1.2 (yunzai; read-only)"
+const UA = "petit-plugin/1.0 (yunzai; read-only)"
 
 const TTL_SHORT = 90 * 1000       // 菜价 / 商店 / 寄售 / 求购：90 秒
 const TTL_MEDIUM = 5 * 60 * 1000  // 排行 / 活动 / 栖地 / 组队等：5 分钟

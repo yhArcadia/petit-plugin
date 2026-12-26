@@ -135,7 +135,7 @@ test("recipe search handles nameless entries safely for both name and ingredient
 
 test("all rendered cards include unified plugin footer", () => {
   const footer = pluginFooter()
-  assert.match(footer, /^Created By .+ & planet-plugin v\d+\.\d+\.\d+/)
+  assert.match(footer, /^Created By .+ & petit-plugin v\d+\.\d+\.\d+/)
   const escapedFooter = footer.replace(/&/g, "&amp;")
   const listHtml = codexList({ title: "作物列表", items: listBy("crop"), type: "crop" })
   assert.ok(listHtml.includes(escapedFooter))

@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url"
 import { pluginRoot, getCfg } from "../config/config.js"
 import { localizeHtmlImages } from "./imageCache.js"
 
-const TEMP_DIR = path.join(process.cwd(), "temp", "planet-plugin-src")
+const TEMP_DIR = path.join(process.cwd(), "temp", "petit-plugin-src")
 let rendererPromise = null
 
 const log = (level, msg) => globalThis.logger?.[level]?.(`[星布谷地] ${msg}`)
@@ -13,7 +13,7 @@ const log = (level, msg) => globalThis.logger?.[level]?.(`[星布谷地] ${msg}`
 async function getRenderer() {
   if (rendererPromise) return rendererPromise
   rendererPromise = (async () => {
-    // 插件根是 <Yunzai>/plugins/planet-plugin，所以 ../../lib 就是宿主的 lib
+    // 插件根是 <Yunzai>/plugins/petit-plugin，所以 ../../lib 就是宿主的 lib
     const candidates = [
       path.join(pluginRoot, "..", "..", "lib", "puppeteer", "puppeteer.js"),
       path.join(process.cwd(), "lib", "puppeteer", "puppeteer.js")

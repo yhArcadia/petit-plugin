@@ -1,6 +1,6 @@
-// 安装/更新到 Yunzai：把插件目录同步到 <Yunzai>/plugins/planet-plugin
+// 安装/更新到 Yunzai：把插件目录同步到 <Yunzai>/plugins/petit-plugin
 // 用法：
-//   node scripts/install.mjs --target "/path/to/Yunzai/plugins/planet-plugin"
+//   node scripts/install.mjs --target "/path/to/Yunzai/plugins/petit-plugin"
 //   node scripts/install.mjs --target "..." --dry
 // 行为：目标存在时先整体改名备份为 <target>.bak-<时间戳>，再复制（不覆盖旧备份）。
 import fs from "node:fs"
@@ -19,13 +19,13 @@ const TARGET = getArg("target")
 const DRY = args.includes("--dry")
 
 if (!TARGET) {
-  console.error("用法：node scripts/install.mjs --target \"/path/to/Yunzai/plugins/planet-plugin\" [--dry]")
+  console.error("用法：node scripts/install.mjs --target \"/path/to/Yunzai/plugins/petit-plugin\" [--dry]")
   process.exit(1)
 }
 
 const target = path.resolve(TARGET)
-if (path.basename(target) !== "planet-plugin") {
-  console.error(`目标目录名必须是 planet-plugin，当前是：${path.basename(target)}`)
+if (path.basename(target) !== "petit-plugin") {
+  console.error(`目标目录名必须是 petit-plugin，当前是：${path.basename(target)}`)
   process.exit(1)
 }
 if (target === ROOT) {

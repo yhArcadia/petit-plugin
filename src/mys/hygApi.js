@@ -58,7 +58,7 @@ function createDS(query = "") {
  * 避免所有用户共用一个写死的 device_id。
  */
 export function deviceIdOf(cookie) {
-  const h = md5(`planet-plugin:${ltuidOf(cookie) || cookie}`)
+  const h = md5(`petit-plugin:${ltuidOf(cookie) || cookie}`)
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`
 }
 
