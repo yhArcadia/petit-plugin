@@ -7,6 +7,8 @@ import { reloadMaapetit } from "../src/maapetit/store.js"
 import { resetIconIndex } from "../src/site/icons.js"
 import { resetOcrDict } from "../src/ocr/ocr.js"
 import { pruneShops } from "../src/site/shops.js"
+import { log } from "../src/utils/logger.js"
+import { EMOJI, setMsgEmojiLike } from "../src/utils/message.js"
 
 const SCRIPT = path.join(pluginRoot, "scripts", "sync-data.mjs")
 let syncInflight = null
@@ -30,7 +32,7 @@ export class Sync extends PlanetApp {
           cron: "0 0 6 * * ?",
           fnc: () => {
             const n = pruneShops()
-            if (n) globalThis.logger?.mark?.(`[星布谷地] 已清理 ${n} 条过期商店数据`)
+            if (n) log.m(`已清理 ${n} 条过期商店数据`)
           }
         },
         ...(conf.enabled === false
@@ -72,7 +74,7 @@ export class Sync extends PlanetApp {
         reloadMaapetit()
         resetIconIndex()
         resetOcrDict()
-        if (verbose) globalThis.logger?.mark?.(`[星布谷地] 数据同步完成 code=${code}`)
+        if (verbose) log.m(`数据同步完成 code=${code}`)
         resolve({ code, out: out.trim(), err: err.trim() })
       })
       child.on("error", (e) => {
@@ -86,15 +88,24 @@ export class Sync extends PlanetApp {
 
   async sync(e) {
     if (!this.enabled) return false
-    if (e && !e.isMaster) return e.reply("只有管理员能触发数据同步。", false, { at: false })
-    if (syncInflight) return e.reply("数据同步正在进行中，请稍候。", false, { at: false })
+    if (e && !e.isMaster) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      return e.reply("只有管理员能触发数据同步。", false, { at: false })
+    }
+    if (syncInflight) {
+      void setMsgEmojiLike(e, EMOJI.TEA)
+      return e.reply("数据同步正在进行中，请稍候。", false, { at: false })
+    }
 
+    void setMsgEmojiLike(e, EMOJI.TEA)
     await e.reply("正在同步图鉴数据…", false, { at: false })
     const r = await this.runSync(false)
     const tail = r.out.split("\n").filter(Boolean).slice(-6).join("\n")
     if (r.code !== 0) {
+      void setMsgEmojiLike(e, EMOJI.NO)
       return e.reply(`同步失败 code=${r.code}\n${(r.err || r.out).slice(-300)}`, false, { at: false })
     }
+    void setMsgEmojiLike(e, EMOJI.OK)
     return e.reply(["同步完成", tail].filter(Boolean).join("\n"), false, { at: false })
   }
 }

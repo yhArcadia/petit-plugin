@@ -3,6 +3,7 @@ import { dailyStore, splitTaskTokens } from "../src/daily/store.js"
 import { dailyCard, dailyText } from "../src/render/dailyCard.js"
 import { resolveHygAccount } from "../src/mys/context.js"
 import { fetchHygIndex, fetchSignInfo } from "../src/mys/hygApi.js"
+import { EMOJI, setMsgEmojiLike } from "../src/utils/message.js"
 
 const SYNC_COOLDOWN_MS = 5 * 60 * 1000
 const lastAutoCheck = new Map()
@@ -116,9 +117,12 @@ export class Daily extends PlanetApp {
     const qq = this.uid(e)
     const acc = await resolveHygAccount(qq).catch(() => null)
     if (!acc) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
       return e.reply("还没绑定米游社账号，先发 p绑定ck <Cookie> 即可自动同步入住友邻与签到状态。", false, { at: false })
     }
+    void setMsgEmojiLike(e, EMOJI.TEA)
     const sync = await this.trySyncAccount(qq, { forceNeighbors: true, forceSign: true })
+    void setMsgEmojiLike(e, EMOJI.OK)
     return this.replyCard(e, qq, {
       playerName: sync.nickname || e?.sender?.card || e?.sender?.nickname || "",
       mysBound: true
@@ -151,6 +155,9 @@ export class Daily extends PlanetApp {
     const tokens = splitTaskTokens(m?.[1])
     if (!tokens.length) return e.reply("用法：p日常 完成 <日常项…>（支持一次多项，如 p日常 完成 种田 砍树）", false, { at: false })
     const res = dailyStore.setTasksDone(this.uid(e), tokens, true)
+    if (res.view.allDone && res.updated.length) void setMsgEmojiLike(e, EMOJI.PARTY)
+    else if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
+    else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
     return e.reply(this.formatBatchResult("打卡", res), false, { at: false })
   }
 
@@ -160,6 +167,8 @@ export class Daily extends PlanetApp {
     const tokens = splitTaskTokens(m?.[1])
     if (!tokens.length) return e.reply("用法：p日常 取消 <日常项…>", false, { at: false })
     const res = dailyStore.setTasksDone(this.uid(e), tokens, false)
+    if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
+    else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
     return e.reply(this.formatBatchResult("取消打卡", res), false, { at: false })
   }
 
@@ -169,6 +178,8 @@ export class Daily extends PlanetApp {
     const tokens = splitTaskTokens(m?.[1])
     if (!tokens.length) return e.reply("用法：p日常 忽略 <日常项…>（长期隐藏，跨天不重置）", false, { at: false })
     const res = dailyStore.setTasksIgnored(this.uid(e), tokens, true)
+    if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
+    else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
     return e.reply(this.formatBatchResult("长期忽略", res), false, { at: false })
   }
 
@@ -178,6 +189,8 @@ export class Daily extends PlanetApp {
     const tokens = splitTaskTokens(m?.[1])
     if (!tokens.length) return e.reply("用法：p日常 恢复 <日常项…>", false, { at: false })
     const res = dailyStore.setTasksIgnored(this.uid(e), tokens, false)
+    if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
+    else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
     return e.reply(this.formatBatchResult("恢复", res), false, { at: false })
   }
 
@@ -186,7 +199,11 @@ export class Daily extends PlanetApp {
     const m = this.match(e, rule("日常\\s*(?:添加|新增)\\s+(.+)$"))
     const name = (m?.[1] || "").trim()
     const res = dailyStore.addCustomTask(this.uid(e), name)
-    if (!res.ok) return e.reply(res.reason, false, { at: false })
+    if (!res.ok) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      return e.reply(res.reason, false, { at: false })
+    }
+    void setMsgEmojiLike(e, EMOJI.OK)
     return e.reply(`已添加自定义日常「${res.task.name}」（今日进度 ${res.view.doneCount}/${res.view.totalCount}）`, false, { at: false })
   }
 
@@ -195,7 +212,11 @@ export class Daily extends PlanetApp {
     const m = this.match(e, rule("日常\\s*(?:删除|移除)\\s+(.+)$"))
     const name = (m?.[1] || "").trim()
     const res = dailyStore.removeCustomTask(this.uid(e), name)
-    if (!res.ok) return e.reply(res.reason, false, { at: false })
+    if (!res.ok) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      return e.reply(res.reason, false, { at: false })
+    }
+    void setMsgEmojiLike(e, EMOJI.OK)
     return e.reply(`已删除自定义日常「${res.removed.name}」`, false, { at: false })
   }
 

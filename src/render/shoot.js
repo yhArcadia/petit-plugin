@@ -3,11 +3,10 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { pluginRoot, getCfg } from "../config/config.js"
 import { localizeHtmlImages } from "./imageCache.js"
+import { log } from "../utils/logger.js"
 
 const TEMP_DIR = path.join(process.cwd(), "temp", "petit-plugin-src")
 let rendererPromise = null
-
-const log = (level, msg) => globalThis.logger?.[level]?.(`[星布谷地] ${msg}`)
 
 /** 懒加载宿主渲染器（优先用 Yunzai 自己的 puppeteer，避免重复安装 Chromium） */
 async function getRenderer() {
@@ -24,10 +23,10 @@ async function getRenderer() {
         const mod = await import(pathToFileURL(file).href)
         if (mod.default) return mod.default
       } catch (err) {
-        log("error", `渲染器加载失败(${file})：${err.message}`)
+        log.e(`渲染器加载失败(${file})：${err.message}`)
       }
     }
-    log("error", "没有找到宿主的 lib/puppeteer/puppeteer.js，出图将回退纯文本")
+    log.e("没有找到宿主的 lib/puppeteer/puppeteer.js，出图将回退纯文本")
     return null
   })()
   return rendererPromise
@@ -64,7 +63,7 @@ export async function shoot(html, opts = {}) {
   try {
     fs.mkdirSync(TEMP_DIR, { recursive: true })
   } catch (err) {
-    log("error", `临时目录创建失败：${err.message}`)
+    log.e(`临时目录创建失败：${err.message}`)
     return { ok: false, reason: "temp-dir" }
   }
 
@@ -77,7 +76,7 @@ export async function shoot(html, opts = {}) {
           timeoutMs: Number(cfg.imageCacheTimeout || 3000)
         })
       } catch (err) {
-        log("warn", `图标缓存跳过(${tag})：${err.message}`)
+        log.w(`图标缓存跳过(${tag})：${err.message}`)
       }
     }
     fs.writeFileSync(tmpFile, finalHtml, "utf8")
@@ -98,7 +97,7 @@ export async function shoot(html, opts = {}) {
     if (!buffer || !buffer.length) return { ok: false, reason: "empty-buffer" }
     return { ok: true, buffer }
   } catch (err) {
-    log("error", `出图失败(${tag})：${err.message}`)
+    log.e(`出图失败(${tag})：${err.message}`)
     return { ok: false, reason: err.message }
   } finally {
     try { fs.unlinkSync(tmpFile) } catch { /* 清理失败不影响结果 */ }

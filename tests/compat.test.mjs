@@ -1,3 +1,13 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-26 23:15:25
+ * @FilePath: /petit-plugin/tests/compat.test.mjs
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -45,5 +55,5 @@ test("apps/sync.js guards runSync against concurrent execution", () => {
   const syncSrc = fs.readFileSync(path.join(ROOT, "apps", "sync.js"), "utf8")
   assert.match(syncSrc, /let syncInflight = null/)
   assert.match(syncSrc, /if \(syncInflight\) return syncInflight/)
-  assert.match(syncSrc, /if \(syncInflight\) return e\.reply\(/)
+  assert.match(syncSrc, /if \(syncInflight\)[\s\S]*?return e\.reply\(/)
 })

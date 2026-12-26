@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { pluginRoot } from "../config/config.js"
 import { mpReady, mpRecipeList, mpRecipeToEntry } from "../maapetit/store.js"
+import { log } from "../utils/logger.js"
 
 /**
  * 图鉴数据索引。本地只存文本，图标全部走云端直链。
@@ -39,15 +40,15 @@ export function readCodexJson(name, { sync = syncDir, seed = seedDir } = {}) {
     try {
       const parsed = JSON.parse(fs.readFileSync(syncPath, "utf8"))
       if (parsed && typeof parsed === "object") return parsed
-      globalThis.logger?.warn?.(`[星布谷地] 运行时图鉴数据 ${file} 内容无效，回退内置快照`)
+      log.w(`运行时图鉴数据 ${file} 内容无效，回退内置快照`)
     } catch (err) {
-      globalThis.logger?.warn?.(`[星布谷地] 运行时图鉴数据 ${file} 读取失败，回退内置快照：${err.message}`)
+      log.w(`运行时图鉴数据 ${file} 读取失败，回退内置快照：${err.message}`)
     }
   }
   try {
     return JSON.parse(fs.readFileSync(path.join(seed, file), "utf8"))
   } catch (err) {
-    globalThis.logger?.error?.(`[星布谷地] 图鉴数据 ${file} 读取失败：${err.message}`)
+    log.e(`图鉴数据 ${file} 读取失败：${err.message}`)
     return null
   }
 }

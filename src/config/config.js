@@ -2,6 +2,7 @@ import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import YAML from "yaml"
+import { log } from "../utils/logger.js"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 /** 插件根目录（plugins/petit-plugin） */
@@ -10,8 +11,6 @@ export const pluginRoot = path.resolve(__dirname, "..", "..")
 const CONFIG_DIR = path.join(pluginRoot, "config")
 const USER_FILE = path.join(CONFIG_DIR, "config.yaml")
 const DEFAULT_FILE = path.join(CONFIG_DIR, "default.yaml")
-
-const log = (level, msg) => globalThis.logger?.[level]?.(`[星布谷地] ${msg}`)
 
 /** 简单深合并：对象递归，数组/标量直接覆盖 */
 function merge(base, extra) {
@@ -28,7 +27,7 @@ function readYaml(file) {
   try {
     return YAML.parse(fs.readFileSync(file, "utf8")) || {}
   } catch (err) {
-    log("error", `配置读取失败 ${path.basename(file)}：${err.message}`)
+    log.e(`配置读取失败 ${path.basename(file)}：${err.message}`)
     return {}
   }
 }
@@ -39,9 +38,9 @@ export function loadConfig() {
   if (!fs.existsSync(USER_FILE)) {
     try {
       fs.writeFileSync(USER_FILE, fs.readFileSync(DEFAULT_FILE, "utf8"), "utf8")
-      log("mark", "已生成 config/config.yaml")
+      log.m("已生成 config/config.yaml")
     } catch (err) {
-      log("error", `无法生成 config/config.yaml：${err.message}`)
+      log.e(`无法生成 config/config.yaml：${err.message}`)
     }
   }
   const user = fs.existsSync(USER_FILE) ? readYaml(USER_FILE) : {}

@@ -1,3 +1,5 @@
+import { log } from "../utils/logger.js"
+
 /**
  * 星谷社区站点接口
  * 菜价、商店、排行、活动等玩家共建数据。
@@ -43,7 +45,7 @@ export function createTtlCache({ maxEntries = 64, staleMaxMs = STALE_MAX, now = 
       } catch (err) {
         const stale = store.get(key)
         if (stale && now() - stale.at <= staleMaxMs) {
-          globalThis.logger?.warn?.(`[星布谷地] 社区接口异常(${key})，回退缓存旧数据：${err?.message || err}`)
+          log.w(`社区接口异常(${key})，回退缓存旧数据：${err?.message || err}`)
           return stale.value
         }
         throw err

@@ -1,0 +1,215 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-26 23:03:08
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-26 23:15:36
+ * @FilePath: /petit-plugin/tests/utils.test.mjs
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
+import test from "node:test"
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { getPluginInfo, getPluginVersion } from "../src/utils/version.js"
+import { log, LOG_PREFIX, redactSecrets, containsCookieSecret } from "../src/utils/logger.js"
+import { EMOJI, setMsgEmojiLike, recallMessage, mentionedUserId } from "../src/utils/message.js"
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+
+test("version helper reads plugin metadata consistently", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"))
+  const info = getPluginInfo()
+  assert.equal(info.name, pkg.name)
+  assert.equal(info.version, pkg.version)
+  assert.equal(getPluginVersion(), pkg.version)
+  assert.equal(LOG_PREFIX, `[${pkg.name} v${pkg.version}]`)
+})
+
+test("redactSecrets masks cookie tokens, bearer tokens, and Error messages", () => {
+  const raw = "Cookie: ltuid=12345; ltoken_v2=v2_secret_abc; cookie_token=xyz999; e_hyg_token=hyg_tok_123"
+  const clean = redactSecrets(raw)
+  assert.match(clean, /ltuid=12345/)
+  assert.match(clean, /ltoken_v2=\[REDACTED\]/)
+  assert.match(clean, /cookie_token=\[REDACTED\]/)
+  assert.match(clean, /e_hyg_token=\[REDACTED\]/)
+  assert.doesNotMatch(clean, /v2_secret_abc|xyz999|hyg_tok_123/)
+
+  const bearer = redactSecrets("Authorization: Bearer sk-super-secret-token")
+  assert.match(bearer, /Bearer \[REDACTED\]/i)
+  assert.doesNotMatch(bearer, /sk-super-secret-token/)
+
+  const errClean = redactSecrets(new Error("failed with stoken=abc123"))
+  assert.match(errClean, /stoken=\[REDACTED\]/)
+  assert.doesNotMatch(errClean, /abc123/)
+})
+
+test("containsCookieSecret detects Miyoushe cookies without false positives", () => {
+  assert.equal(containsCookieSecret("ltuid=10001; ltoken=secret"), true)
+  assert.equal(containsCookieSecret("p绑定星空码 cookie_token_v2=abc; account_id_v2=123"), true)
+  assert.equal(containsCookieSecret("e_hyg_token=xyz"), true)
+  assert.equal(containsCookieSecret("p绑定星空码 VVD7MADJ"), false)
+  assert.equal(containsCookieSecret("p图鉴 草鱼"), false)
+})
+
+test("log forwards prefixed redacted messages safely with or without global logger", () => {
+  const prev = globalThis.logger
+  try {
+    // 无全局 logger 时静默不报错
+    globalThis.logger = undefined
+    assert.doesNotThrow(() => log.i("hello"))
+
+    const calls = []
+    globalThis.logger = {
+      warn(...args) {
+        calls.push(["warn", ...args])
+      },
+      error(...args) {
+        calls.push(["error", ...args])
+      }
+    }
+
+    log.w("登录异常 ltoken=supersecret")
+    log.e(new Error("cookie_token=topsecret"))
+    log.e({ code: 500 })
+
+    assert.equal(calls.length, 3)
+    assert.equal(calls[0][0], "warn")
+    assert.equal(calls[0][1], `${LOG_PREFIX} 登录异常 ltoken=[REDACTED]`)
+    assert.equal(calls[1][0], "error")
+    assert.equal(calls[1][1], `${LOG_PREFIX} Error: cookie_token=[REDACTED]`)
+    assert.equal(calls[2][1], LOG_PREFIX)
+    assert.deepEqual(calls[2][2], { code: 500 })
+  } finally {
+    globalThis.logger = prev
+  }
+})
+
+test("setMsgEmojiLike supports standard setReaction, Milky, OneBot v11, and graceful fallback", async () => {
+  // 1) 标准 group.setReaction
+  const stdCalls = []
+  const ok1 = await setMsgEmojiLike(
+    {
+      seq: 88,
+      group: {
+        async setReaction(seq, id) {
+          stdCalls.push([seq, id])
+          return { retcode: 0 }
+        }
+      }
+    },
+    EMOJI.OK
+  )
+  assert.equal(ok1, true)
+  assert.deepEqual(stdCalls, [[88, EMOJI.OK]])
+
+  // 2) Milky 适配器
+  const milkyCalls = []
+  const ok2 = await setMsgEmojiLike(
+    {
+      group_id: 10086,
+      message_seq: 99,
+      bot: {
+        async send_group_message_reaction(gid, seq, id, set) {
+          milkyCalls.push([gid, seq, id, set])
+          return { retcode: 0 }
+        }
+      }
+    },
+    EMOJI.PARTY
+  )
+  assert.equal(ok2, true)
+  assert.deepEqual(milkyCalls, [[10086, 99, String(EMOJI.PARTY), true]])
+
+  // 3) 旧版 OneBot v11
+  const obCalls = []
+  const ok3 = await setMsgEmojiLike(
+    {
+      message_id: "m-1",
+      bot: {
+        async sendApi(action, params) {
+          obCalls.push([action, params])
+          return { retcode: 0 }
+        }
+      }
+    },
+    EMOJI.TEA
+  )
+  assert.equal(ok3, true)
+  assert.deepEqual(obCalls, [["set_msg_emoji_like", { message_id: "m-1", emoji_id: EMOJI.TEA, set: true }]])
+
+  // 4) 失败与异常静默返回 false
+  assert.equal(await setMsgEmojiLike({}, EMOJI.OK), false)
+  assert.equal(
+    await setMsgEmojiLike(
+      {
+        message_id: "m-2",
+        bot: {
+          async sendApi() {
+            throw new Error("boom")
+          }
+        }
+      },
+      EMOJI.NO
+    ),
+    false
+  )
+})
+
+test("recallMessage and mentionedUserId handle adapter variants safely", async () => {
+  let deleted = null
+  const r1 = await recallMessage(
+    {
+      message_id: "msg-42",
+      bot: {
+        async sendApi(action, params) {
+          deleted = { action, params }
+          return { retcode: 0 }
+        }
+      }
+    }
+  )
+  assert.equal(r1, true)
+  assert.deepEqual(deleted, { action: "delete_msg", params: { message_id: "msg-42" } })
+
+  let recalled = null
+  const r2 = await recallMessage({
+    message_id: "msg-43",
+    group: {
+      async recallMsg(id) {
+        recalled = id
+        return true
+      }
+    }
+  })
+  assert.equal(r2, true)
+  assert.equal(recalled, "msg-43")
+
+  // mentionedUserId 排除机器人自身与 @all
+  assert.equal(mentionedUserId({ self_id: "1000", at: "1000", message: [{ type: "at", qq: "2000" }] }), "2000")
+  assert.equal(mentionedUserId({ self_id: "1000", message: [{ type: "at", qq: "all" }, { type: "at", data: { qq: "3000" } }] }), "3000")
+  assert.equal(mentionedUserId({ self_id: "1000", at: "1000", message: [{ type: "at", qq: "1000" }] }), "")
+})
+
+test("globalThis.logger is centralized in src/utils/logger.js and scripts/install.mjs is removed", () => {
+  assert.equal(fs.existsSync(path.join(ROOT, "scripts", "install.mjs")), false)
+
+  const checkFiles = [
+    "index.js",
+    "src/config/config.js",
+    "src/render/shoot.js",
+    "src/app/base.js",
+    "src/site/api.js",
+    "src/codex/store.js",
+    "apps/community.js",
+    "apps/sync.js",
+    "apps/mys.js",
+    "apps/daily.js"
+  ]
+  for (const rel of checkFiles) {
+    const src = fs.readFileSync(path.join(ROOT, rel), "utf8")
+    assert.doesNotMatch(src, /globalThis\.logger/, `${rel} should use src/utils/logger.js`)
+  }
+})

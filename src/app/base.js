@@ -2,6 +2,7 @@ import plugin from "../../../../lib/plugins/plugin.js"
 import { getCfg } from "../config/config.js"
 import { shoot, cacheGet, cacheSet } from "../render/shoot.js"
 import { emptyCard } from "../render/cards.js"
+import { log } from "../utils/logger.js"
 
 /** 指令前缀：p / planet / #星布 / #星布谷地 / #星谷 / #杏鲍菇 */
 export const PREFIX = String.raw`^(?:p(?![A-Za-z])|P(?![A-Za-z])|planet(?![A-Za-z])|Planet(?![A-Za-z])|#星布谷地|#星布|#星谷|#杏鲍菇)`
@@ -79,7 +80,7 @@ export class PlanetApp extends plugin {
           return await e.reply(globalThis.segment.image(buf), Boolean(opts.quote))
         }
       } catch (err) {
-        globalThis.logger?.error?.(`[星布谷地] 卡片发送失败：${err?.message || err}`)
+        log.e(`卡片发送失败：${err?.message || err}`)
       }
       if (cfg.fallbackText === false) return false
     }

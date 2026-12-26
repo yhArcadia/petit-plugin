@@ -9,6 +9,8 @@ import { allCodes } from "../src/codex/store.js"
 import { isExpired } from "../src/site/time.js"
 import { rolesByCookie, HYG_BIZ } from "../src/mys/account.js"
 import { resolveHygAccount, setBoundRecord, removeBoundRecord, findAccountByUid } from "../src/mys/context.js"
+import { log, containsCookieSecret } from "../src/utils/logger.js"
+import { EMOJI, setMsgEmojiLike, recallMessage } from "../src/utils/message.js"
 
 /** 万象收藏分类图标/配色 */
 const CAT_ICON = { 1: "🐾", 2: "🌱", 3: "🍲", 4: "🪑", 5: "👕", 6: "🧳" }
@@ -29,6 +31,7 @@ export class Mys extends PlanetApp {
       dsc: "绑定米游社 Cookie，查询星球名片与每日签到",
       rule: [
         { reg: rule("(?:绑定\\s*(?:ck|cookie)|ck\\s*绑定)\\s+([\\s\\S]+)$"), fnc: "bindCookie" },
+        { reg: rule("(?:绑定|设置)[\\s\\S]*(?:cookie_token|ltoken|stoken|ltuid|account_id|e_hyg_token)\\s*[=＝][\\s\\S]*$"), fnc: "interceptMisplacedCookie" },
         { reg: rule("(?:解绑|删除)\\s*(?:ck|cookie)$"), fnc: "unbindCookie" },
         { reg: rule("(?:米游社资料|资料|战绩|名片)(?:\\s+(\\d{6,12}))?$"), fnc: "profile" },
         { reg: rule("(?:一键兑换|全部兑换|兑换全部|兑换码一键(?:使用|兑换)|一键使用兑换码)$"), fnc: "redeemAll" },
@@ -43,29 +46,62 @@ export class Mys extends PlanetApp {
     return String(e.user_id || e.sender?.user_id || "")
   }
 
+  /** 拦截群聊中误发的米游社 Cookie，尝试自动撤回并不回显原文 */
+  async guardGroupCookie(e) {
+    const recalled = await recallMessage(e, e.message_id)
+    if (!recalled) void setMsgEmojiLike(e, EMOJI.ALERT)
+    log.w(`已拦截群聊(${e.group_id || "unknown"})中用户(${this.key(e)})误发的 Cookie 凭据，自动撤回=${recalled}`)
+    return e.reply(
+      [
+        "检测到你在群聊中发送了米游社 Cookie，出于账号安全已拦截且未保存。",
+        recalled ? "已尝试自动撤回该消息，仍建议尽快重置 Cookie。" : "请立即手动撤回该消息，并尽快重置 Cookie。",
+        "如需绑定，请通过私聊发送：p绑定ck <Cookie>"
+      ].join("\n"),
+      false,
+      { at: false }
+    )
+  }
+
+  /** 拦截误把 Cookie 填进 p绑定星空码 等其他绑定指令的情况 */
+  async interceptMisplacedCookie(e) {
+    if (!this.enabled) return false
+    if (!containsCookieSecret(this.rawMsg(e))) return false
+    if (e.isGroup) return this.guardGroupCookie(e)
+    void setMsgEmojiLike(e, EMOJI.ALERT)
+    return e.reply("检测到疑似米游社 Cookie，请使用 p绑定ck <Cookie> 绑定（勿填入星空码指令）。", false, { at: false })
+  }
+
   /** p绑定ck <Cookie> */
   async bindCookie(e) {
     if (!this.enabled) return false
     const m = this.match(e, rule("(?:绑定\\s*(?:ck|cookie)|ck\\s*绑定)\\s+([\\s\\S]+)$"))
     const ck = (m?.[1] || "").trim()
-    if (!ck) return e.reply("用法：p绑定ck <米游社 Cookie>（私聊发更安全）", false, { at: false })
+    if (!ck) return e.reply("用法：p绑定ck <米游社 Cookie>（请私聊发送）", false, { at: false })
+    if (e.isGroup && containsCookieSecret(ck)) {
+      return this.guardGroupCookie(e)
+    }
     if (!/ltuid=|ltoken=|cookie_token=/.test(ck)) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
       return e.reply("这不像米游社 Cookie 哦，需要包含 ltuid / ltoken / cookie_token。", false, { at: false })
     }
 
+    void setMsgEmojiLike(e, EMOJI.TEA)
     await e.reply("正在验证 Cookie 并同步星布谷地角色…", false, { at: false })
     let roles
     try {
       roles = await rolesByCookie(ck)
     } catch (err) {
+      void setMsgEmojiLike(e, EMOJI.NO)
       return e.reply(`Cookie 无效：${err.message}`, false, { at: false })
     }
     const hyg = roles.filter((r) => HYG_BIZ.has(r.biz))
     if (!hyg.length) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
       return e.reply("这个账号没有绑定星布谷地角色，换一个号试试。", false, { at: false })
     }
 
     setBoundRecord(this.key(e), { ck, role: hyg[0] })
+    void setMsgEmojiLike(e, EMOJI.OK)
     return e.reply(
       [
         "Cookie 绑定成功！",
@@ -80,7 +116,11 @@ export class Mys extends PlanetApp {
 
   async unbindCookie(e) {
     if (!this.enabled) return false
-    if (!removeBoundRecord(this.key(e))) return e.reply("你还没绑定 Cookie。", false, { at: false })
+    if (!removeBoundRecord(this.key(e))) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      return e.reply("你还没绑定 Cookie。", false, { at: false })
+    }
+    void setMsgEmojiLike(e, EMOJI.OK)
     return e.reply("已解绑 Cookie。", false, { at: false })
   }
 
@@ -250,6 +290,7 @@ export class Mys extends PlanetApp {
       used.add(cdkey.toUpperCase())
       this.saveUsed(ctx.uid, used)
     }
+    void setMsgEmojiLike(e, r.ok ? EMOJI.PARTY : r.kind === "already" ? EMOJI.OK : EMOJI.NO)
     return e.reply(
       [`【兑换${r.label}】`, `UID ${ctx.uid}`, `兑换码：${cdkey}`, `结果：${r.detail}`].join("\n"),
       false,
@@ -280,8 +321,12 @@ export class Mys extends PlanetApp {
 
     const used = this.loadUsed(ctx.uid)
     const todo = codes.filter((c) => !used.has(c.toUpperCase()))
-    if (!todo.length) return e.reply(`这 ${codes.length} 个兑换码都兑换过了。`, false, { at: false })
+    if (!todo.length) {
+      void setMsgEmojiLike(e, EMOJI.OK)
+      return e.reply(`这 ${codes.length} 个兑换码都兑换过了。`, false, { at: false })
+    }
 
+    void setMsgEmojiLike(e, EMOJI.TEA)
     await e.reply(`开始一键兑换：共 ${todo.length} 个（已跳过 ${codes.length - todo.length} 个换过的${skippedRegion ? `、${skippedRegion} 个国际服码` : ""}）…`, false, { at: false })
 
     const results = []
@@ -297,6 +342,7 @@ export class Mys extends PlanetApp {
     }
 
     const ok = results.filter((r) => r.ok)
+    void setMsgEmojiLike(e, ok.length ? EMOJI.PARTY : EMOJI.OK)
     const lines = [
       `【一键兑换完成】UID ${ctx.uid}`,
       `成功 ${ok.length} / 共 ${results.length}`,
@@ -314,6 +360,7 @@ export class Mys extends PlanetApp {
     const { signHyg } = await import("../src/mys/hygApi.js")
     try {
       const r = await signHyg(ctx.ck, ctx.uid, ctx.region || "prod_gf_cn")
+      void setMsgEmojiLike(e, r.already ? EMOJI.OK : EMOJI.PARTY)
       return e.reply(
         [
           r.already ? "今天已经签过啦～" : "签到成功！",
@@ -324,6 +371,7 @@ export class Mys extends PlanetApp {
         { at: false }
       )
     } catch (err) {
+      void setMsgEmojiLike(e, EMOJI.NO)
       return e.reply(`签到失败：${err.message}`, false, { at: false })
     }
   }

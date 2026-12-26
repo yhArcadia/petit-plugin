@@ -22,6 +22,8 @@ import { loadSettings, saveSettings } from "../src/site/settings.js"
 import { getHygToken, fetchMarketHome, fetchGoodsList } from "../src/mys/marketApi.js"
 import { resolveHygAccount, boundRecord } from "../src/mys/context.js"
 import { recognizeShop } from "../src/ocr/ocr.js"
+import { log } from "../src/utils/logger.js"
+import { EMOJI, setMsgEmojiLike } from "../src/utils/message.js"
 import os from "node:os"
 
 /**
@@ -157,6 +159,7 @@ export class Community extends PlanetApp {
     }
     const acc = this.boundAccount(e)
     const rec = setStarCode(this.qq(e), code, acc?.nickname || "", acc?.uid || "")
+    void setMsgEmojiLike(e, EMOJI.OK)
     return e.reply(
       [
         "星空码绑定成功",
@@ -218,7 +221,9 @@ export class Community extends PlanetApp {
 
   async unbindStarCode(e) {
     if (!this.enabled) return false
-    return e.reply(removeStarCode(this.qq(e)) ? "已解绑星空码。" : "你还没绑定星空码。", false, { at: false })
+    const ok = removeStarCode(this.qq(e))
+    void setMsgEmojiLike(e, ok ? EMOJI.OK : EMOJI.SHRUG)
+    return e.reply(ok ? "已解绑星空码。" : "你还没绑定星空码。", false, { at: false })
   }
 
   // ── 查询 ─────────────────────────────────────────
@@ -259,7 +264,7 @@ export class Community extends PlanetApp {
       const forward = await common.makeForwardMsg(e, nodes, "菜价榜")
       return await e.reply(forward, false)
     } catch (err) {
-      globalThis.logger?.error?.(`[星布谷地] 菜价榜转发失败，改发文本：${err?.message || err}`)
+      log.e(`菜价榜转发失败，改发文本：${err?.message || err}`)
       return e.reply(priceRankText(groups, topN), false, { at: false })
     }
   }
@@ -372,7 +377,7 @@ export class Community extends PlanetApp {
       const { default: common } = await import("../../../lib/common/common.js")
       return await e.reply(await common.makeForwardMsg(e, nodes, label), false)
     } catch (err) {
-      globalThis.logger?.error?.(`[星布谷地] ${label}转发失败：${err?.message || err}`)
+      log.e(`${label}转发失败：${err?.message || err}`)
       return e.reply(`${label}共 ${data.length} 条`, false, { at: false })
     }
   }
@@ -391,6 +396,7 @@ export class Community extends PlanetApp {
     const idt = await this.identity(e)
     if (!idt) return this.needStarCode(e)
 
+    void setMsgEmojiLike(e, EMOJI.TEA)
     await e.reply("正在识别截图…", false, { at: false })
 
     const tmp = path.join(os.tmpdir(), `planet-shop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`)
@@ -399,6 +405,7 @@ export class Community extends PlanetApp {
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()))
     } catch (err) {
+      void setMsgEmojiLike(e, EMOJI.NO)
       return e.reply(`下载截图失败：${err.message}`, false, { at: false })
     }
 
@@ -413,8 +420,12 @@ export class Community extends PlanetApp {
       }
     }
 
-    if (!res.ok) return e.reply(`识别失败：${res.error}`, false, { at: false })
+    if (!res.ok) {
+      void setMsgEmojiLike(e, EMOJI.NO)
+      return e.reply(`识别失败：${res.error}`, false, { at: false })
+    }
     if (!res.items.length) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
       return e.reply(`没认出货品名（识别到 ${res.total} 段文字）。截图尽量清晰、别缩放太狠。`, false, { at: false })
     }
 
@@ -451,6 +462,7 @@ export class Community extends PlanetApp {
 
     const card = shopGalleryCard(groups, { total: res.items.length, pageHint: note })
     const lines = [note, "", ...res.items.map((i) => `· ${i.name}`)]
+    void setMsgEmojiLike(e, EMOJI.OK)
     return this.sendCard(e, card, { tag: "shop-ocr", text: lines.join("\n") })
   }
 
@@ -470,12 +482,12 @@ export class Community extends PlanetApp {
         }
         await new Promise((r) => setTimeout(r, DELAY))
       }
-      const msg = `[星布谷地] 自动上传完成：成功 ${ok}${fail ? ` 失败 ${fail}` : ""}${items.length > MAX ? `（本次只传前 ${MAX} 件）` : ""}`
-      globalThis.logger?.mark?.(msg)
+      const msg = `自动上传完成：成功 ${ok}${fail ? ` 失败 ${fail}` : ""}${items.length > MAX ? `（本次只传前 ${MAX} 件）` : ""}`
+      log.m(msg)
       if (e?.reply) {
-        e.reply(msg.replace("[星布谷地] ", "")).catch(() => {})
+        e.reply(msg).catch(() => {})
       }
-    })().catch((err) => globalThis.logger?.error?.(`[星布谷地] 自动上传异常：${err?.message || err}`))
+    })().catch((err) => log.e(`自动上传异常：${err?.message || err}`))
   }
 
   /** p上传数据 [开|关] —— 本地识别数据是否自动上传到公开站 */
@@ -584,7 +596,7 @@ export class Community extends PlanetApp {
       const { default: common } = await import("../../../lib/common/common.js")
       return await e.reply(await common.makeForwardMsg(e, nodes, "格连商店"), false)
     } catch (err) {
-      globalThis.logger?.error?.(`[星布谷地] 商店转发失败，改发文本：${err?.message || err}`)
+      log.e(`商店转发失败，改发文本：${err?.message || err}`)
       return e.reply(shopText(pageGroups, pageHint), false, { at: false })
     }
   }

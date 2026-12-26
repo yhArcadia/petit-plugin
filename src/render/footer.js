@@ -11,6 +11,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import { pluginRoot } from "../config/config.js"
+import { getPluginInfo } from "../utils/version.js"
 
 let cachedFooter = null
 
@@ -35,10 +36,7 @@ export function pluginFooter() {
     name: "Yunzai",
     version: ""
   })
-  const pluginPkg = readPkg(path.join(pluginRoot, "package.json"), {
-    name: "petit-plugin",
-    version: ""
-  })
+  const pluginPkg = getPluginInfo()
   const hostPart = hostPkg.version ? `${hostPkg.name} v${hostPkg.version}` : hostPkg.name
   const pluginPart = pluginPkg.version ? `${pluginPkg.name} v${pluginPkg.version}` : pluginPkg.name
   cachedFooter = `Created By ${hostPart} & ${pluginPart}`
