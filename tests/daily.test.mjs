@@ -1,3 +1,14 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-26 02:15:48
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-26 23:41:35
+ * @FilePath: /petit-plugin/tests/daily.test.mjs
+ * @Description: 日常模块测试
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
+
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -155,4 +166,80 @@ test("reset countdown and dailyCard/dailyText render cleanly including stamp and
     const fullHtml = dailyCard(doneAll.view, { playerName: "渔火", mysBound: true })
     assert.match(fullHtml, /今日全清/)
   })
+})
+
+test("short codes stay sequential with visual order, support ranges/ignore/undo, and match p打卡 rules", () => {
+  assert.deepEqual(splitTaskTokens("1 3 5"), ["1", "3", "5"])
+  assert.deepEqual(splitTaskTokens("1-4 7~8"), ["1", "2", "3", "4", "7", "8"])
+  assert.deepEqual(splitTaskTokens("1～3、砍树"), ["1", "2", "3", "砍树"])
+
+  withTempStore((store) => {
+    const now = Date.parse("2026-12-26T10:00:00+08:00")
+    store.applyAutoSync(
+      "u5",
+      {
+        neighbors: [
+          { id: 1, name: "热贝尔", favorLevel: 7 },
+          { id: 2, name: "萨飞里", favorLevel: 5 },
+          { id: 3, name: "伊佐奇", favorLevel: 6 }
+        ]
+      },
+      { now }
+    )
+    store.addCustomTask("u5", "买每日种子", { now })
+
+    const v0 = store.getView("u5", now)
+    const flat = v0.groups.flatMap((g) => g.items)
+    // 编号必须从 1 连续递增到 N，且自定义分组位于友邻全宽网格之前
+    assert.deepEqual(
+      flat.map((t) => t.code),
+      flat.map((_, idx) => String(idx + 1))
+    )
+    const customIdx = v0.groups.findIndex((g) => g.id === "custom")
+    const nbIdx = v0.groups.findIndex((g) => g.id === "neighbors")
+    assert.ok(customIdx >= 0 && nbIdx > customIdx)
+
+    // 短码与区间批量打卡 + 取消打卡
+    const doneRes = store.setTasksDone("u5", splitTaskTokens("1 3-4 #5"), true, { now })
+    assert.deepEqual(doneRes.updated, [flat[0].name, flat[2].name, flat[3].name, flat[4].name])
+
+    const undoRes = store.setTasksDone("u5", splitTaskTokens("3 5"), false, { now })
+    assert.deepEqual(undoRes.updated, [flat[2].name, flat[4].name])
+
+    // 短码批量忽略（同批次不发生偏移）且恢复时不误命中活跃短码
+    const igRes = store.setTasksIgnored("u5", splitTaskTokens("2 3"), true, { now })
+    assert.deepEqual(igRes.updated, [flat[1].name, flat[2].name])
+    const reIgnore = store.setTasksIgnored("u5", [flat[1].name], true, { now })
+    assert.deepEqual(reIgnore.unchanged, [flat[1].name])
+
+    const badRestore = store.setTasksIgnored("u5", ["1"], false, { now })
+    assert.deepEqual(badRestore.missed, ["1"])
+
+    // 渲染结果包含编号胶囊与纯文本编号，以及 p打卡 提示
+    const html = dailyCard(igRes.view, { playerName: "渔火", mysBound: true })
+    assert.match(html, /class="dcode">1<\/span>/)
+    assert.match(html, /p打卡 1 3 5/)
+    const txt = dailyText(igRes.view, { playerName: "渔火" })
+    assert.match(txt, /\[1\]/)
+    assert.match(txt, /p打卡 1 3 5/)
+  })
+
+  // 验证 p打卡1 3 5 / p打卡 1 3 5 / p取消打卡1 3 正则匹配且不误触裸 p1
+  const dailySrc = fs.readFileSync(new URL("../apps/daily.js", import.meta.url), "utf8")
+  const prefix = String.raw`^(?:p(?![A-Za-z])|P(?![A-Za-z])|planet(?![A-Za-z])|Planet(?![A-Za-z])|#星布谷地|#星布|#星谷|#杏鲍菇)`
+  const doneMatch = dailySrc.match(/rule\("([^"]+)"\),\s*fnc:\s*"markDone"/)
+  const undoMatch = dailySrc.match(/rule\("([^"]+)"\),\s*fnc:\s*"markUndone"/)
+  assert.ok(doneMatch && undoMatch)
+
+  const doneRe = new RegExp(`${prefix}\\s*${doneMatch[1].replace(/\\\\/g, "\\")}`)
+  const undoRe = new RegExp(`${prefix}\\s*${undoMatch[1].replace(/\\\\/g, "\\")}`)
+
+  assert.equal(doneRe.exec("p打卡1 3 5")?.[1], "1 3 5")
+  assert.equal(doneRe.exec("p打卡 1-4 7")?.[1], "1-4 7")
+  assert.equal(doneRe.exec("p日常 完成 1 3")?.[1], "1 3")
+  assert.equal(doneRe.test("p1 3 5"), false)
+  assert.equal(doneRe.test("p打卡"), false)
+  assert.equal(undoRe.exec("p取消打卡1 3")?.[1], "1 3")
+  assert.equal(undoRe.exec("p取消打卡 2")?.[1], "2")
+  assert.equal(undoRe.exec("p日常 取消 2")?.[1], "2")
 })

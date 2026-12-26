@@ -1,3 +1,14 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-26 02:15:48
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-26 23:41:05
+ * @FilePath: /petit-plugin/src/render/dailyCard.js
+ * @Description: 日常卡片渲染模块
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
+
 import { shell, esc } from "./theme.js"
 
 /**
@@ -273,6 +284,27 @@ const DAILY_CSS = `
   color:var(--pp-ink-2);
   font-variant-numeric:tabular-nums;
 }
+.dcode{
+  flex:none;
+  min-width:34px;
+  height:30px;
+  padding:0 9px;
+  border-radius:var(--pp-r-pill);
+  background:var(--pp-paper-pure);
+  border:1.5px solid rgba(185,174,134,.5);
+  color:var(--pp-ink-2);
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font-size:18px;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+}
+.drow.is-done .dcode{
+  background:rgba(250,248,234,.55);
+  border-color:rgba(185,174,134,.26);
+  color:var(--pp-ink-4);
+}
 .dhint{
   margin-top:12px;
   font-size:20px;
@@ -349,10 +381,12 @@ function renderTaskRow(t) {
   const badges = []
   if (t.favorLevel > 0) badges.push(`<span class="dtag lv">Lv.${t.favorLevel}</span>`)
   if (t.done && t.source === "mys") badges.push(`<span class="dtag">米游社</span>`)
+  const codeHtml = t.code ? `<span class="dcode">${esc(t.code)}</span>` : ""
   return `<div class="drow${t.done ? " is-done" : ""}">
     <span class="dcheck">${t.done ? "✓" : ""}</span>
     <span class="dname">${esc(t.name)}</span>
     ${badges.join("")}
+    ${codeHtml}
   </div>`
 }
 
@@ -436,7 +470,7 @@ export function dailyCard(view, { playerName = "", mysBound = false } = {}) {
     ${nbHtml}
     ${ignoredHtml}
     <div class="cmd-bar">
-      打卡 <code>p日常 完成 种田 砍树</code> · 忽略 <code>p日常 忽略 养花</code> · 同步 <code>p日常 同步友邻</code> · 自定义 <code>p日常 添加 名称</code>
+      快捷打卡 <code>p打卡 1 3 5</code> / <code>p打卡 1-4</code> · 取消 <code>p取消打卡 1</code> · 忽略 <code>p日常 忽略 2</code> · 同步 <code>p日常 同步友邻</code>
     </div>
   </div>`
 
@@ -462,13 +496,14 @@ export function dailyText(view, { playerName = "" } = {}) {
       const extra = [t.favorLevel > 0 ? `Lv.${t.favorLevel}` : "", t.done && t.source === "mys" ? "米游社" : ""]
         .filter(Boolean)
         .join("·")
-      lines.push(`  ${mark} ${t.name}${extra ? `（${extra}）` : ""}`)
+      const codeTag = t.code ? ` [${t.code}]` : ""
+      lines.push(`  ${mark} ${t.name}${extra ? `（${extra}）` : ""}${codeTag}`)
     }
     lines.push("")
   }
   if (view.ignoredTasks.length) {
     lines.push(`已长期忽略：${view.ignoredTasks.map((t) => t.name).join("、")}`)
   }
-  lines.push("用法：p日常 完成 <项…> | p日常 取消 <项…> | p日常 忽略/恢复 <项> | p日常 同步友邻")
+  lines.push("用法：p打卡 1 3 5（支持区间 1-4 与名称）| p取消打卡 1 | p日常 忽略/恢复 <项> | p日常 同步友邻")
   return lines.join("\n")
 }

@@ -1,3 +1,14 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-26 02:15:48
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-26 23:40:51
+ * @FilePath: /petit-plugin/src/daily/store.js
+ * @Description: 日常数据存储模块
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
+
 import fs from "node:fs"
 import path from "node:path"
 import { pluginRoot } from "../config/config.js"
@@ -9,14 +20,14 @@ const CST_OFFSET = 8 * 3600 * 1000
 const RESET_HOUR_MS = 6 * 3600 * 1000
 const DAY_MS = 24 * 3600 * 1000
 
-/** 分组元信息 */
+/** 分组元信息（顺序与卡片从上到下展示顺序一致，保证短码编号连续递增） */
 export const DAILY_GROUPS = [
   { id: "farming", title: "星球种植与采集", icon: "🌱" },
   { id: "explore", title: "探索与收集", icon: "🐟" },
   { id: "market", title: "街市与商店", icon: "🛒" },
   { id: "mys", title: "米游社福利", icon: "🌐" },
-  { id: "neighbors", title: "友邻好感", icon: "💛" },
-  { id: "custom", title: "自定义日常", icon: "✨" }
+  { id: "custom", title: "自定义日常", icon: "✨" },
+  { id: "neighbors", title: "友邻好感", icon: "💛" }
 ]
 
 /** 内置默认日常模板 */
@@ -69,12 +80,29 @@ export function formatResetCountdown(now = Date.now()) {
   return `${m} 分钟`
 }
 
-/** 拆分用户输入的多个日常项（空格 / 中英文逗号 / 顿号） */
+/**
+ * 拆分用户输入的多个日常项（空格 / 中英文逗号 / 顿号），
+ * 并支持将简短升序编号区间（如 1-4、1~4、1～4）展开为逐个短码。
+ */
 export function splitTaskTokens(raw) {
-  return String(raw || "")
+  const parts = String(raw || "")
     .split(/[\s,，、;；]+/)
     .map((s) => s.trim())
     .filter(Boolean)
+  const out = []
+  for (const part of parts) {
+    const m = /^#?(\d{1,2})[-~～](\d{1,2})$/.exec(part)
+    if (m) {
+      const start = Number(m[1])
+      const end = Number(m[2])
+      if (start >= 1 && end >= start && end - start <= 30) {
+        for (let i = start; i <= end; i++) out.push(String(i))
+        continue
+      }
+    }
+    out.push(part)
+  }
+  return out
 }
 
 function emptyUser() {
@@ -157,12 +185,28 @@ function pruneDoneHistory(done, currentDay) {
 
 const normKey = (s) => String(s || "").trim().toLowerCase()
 
+const GROUP_ORDER = new Map(DAILY_GROUPS.map((g, idx) => [g.id, idx]))
+
+/** 按卡片展示分组顺序为未忽略的日常项分配连续短码（"1".."N"） */
+export function assignTaskCodes(tasks, ignoredSet = new Set()) {
+  const activeOrdered = tasks
+    .filter((t) => !ignoredSet.has(t.id))
+    .sort((a, b) => (GROUP_ORDER.get(a.group) ?? 99) - (GROUP_ORDER.get(b.group) ?? 99))
+  const codeById = new Map()
+  activeOrdered.forEach((t, i) => codeById.set(t.id, String(i + 1)))
+  return tasks.map((t) => ({ ...t, code: codeById.get(t.id) || "" }))
+}
+
 /**
  * 按用户输入词条匹配日常项。
- * 优先级：精确 ID/名称 -> 精确别名 -> 唯一子串命中。
+ * 优先级：精确短码 -> 精确 ID/名称 -> 精确别名 -> 唯一子串命中。
  * 特例：「全部友邻」可一次性命中所有未忽略的友邻好感项。
  */
-export function resolveTaskToken(tasks, token, { ignoredSet = new Set(), includeIgnored = false } = {}) {
+export function resolveTaskToken(
+  tasks,
+  token,
+  { ignoredSet = new Set(), includeIgnored = false, allowCode = true } = {}
+) {
   const q = normKey(token)
   if (!q) return { status: "miss", token }
 
@@ -171,6 +215,16 @@ export function resolveTaskToken(tasks, token, { ignoredSet = new Set(), include
   if (q === "全部友邻" || q === "所有友邻") {
     const nbs = pool.filter((t) => t.group === "neighbors")
     return nbs.length ? { status: "hit", tasks: nbs } : { status: "miss", token }
+  }
+
+  // 0. 精确短码（如 "1"、"#1"）
+  if (allowCode) {
+    const numMatch = /^#?(\d+)$/.exec(q)
+    if (numMatch) {
+      const code = String(Number(numMatch[1]))
+      const byCode = pool.filter((t) => !ignoredSet.has(t.id) && t.code === code)
+      if (byCode.length === 1) return { status: "hit", tasks: byCode }
+    }
   }
 
   // 1. 精确 ID 或名称
@@ -227,7 +281,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
     const day = gameDay(now)
     const todayDone = user.done[day] && typeof user.done[day] === "object" ? user.done[day] : {}
     const ignoredSet = new Set(user.ignored)
-    const allTasks = buildUserTasks(user)
+    const allTasks = assignTaskCodes(buildUserTasks(user), ignoredSet)
 
     const activeTasks = []
     const ignoredTasks = []
@@ -274,8 +328,8 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
     const db = loadAll()
     const user = getUser(db, userId)
     const day = gameDay(now)
-    const allTasks = buildUserTasks(user)
     const ignoredSet = new Set(user.ignored)
+    const allTasks = assignTaskCodes(buildUserTasks(user), ignoredSet)
 
     const updated = []
     const unchanged = []
@@ -285,7 +339,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
     const seen = new Set()
 
     for (const tok of tokens) {
-      const res = resolveTaskToken(allTasks, tok, { ignoredSet, includeIgnored: false })
+      const res = resolveTaskToken(allTasks, tok, { ignoredSet, includeIgnored: false, allowCode: true })
       if (res.status === "miss") {
         missed.push(tok)
         continue
@@ -335,8 +389,8 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
     const db = loadAll()
     const user = getUser(db, userId)
     const day = gameDay(now)
-    const allTasks = buildUserTasks(user)
     const ignoredSet = new Set(user.ignored)
+    const allTasks = assignTaskCodes(buildUserTasks(user), ignoredSet)
 
     const updated = []
     const unchanged = []
@@ -344,7 +398,11 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
     const ambiguous = []
 
     for (const tok of tokens) {
-      const res = resolveTaskToken(allTasks, tok, { ignoredSet, includeIgnored: true })
+      const res = resolveTaskToken(allTasks, tok, {
+        ignoredSet,
+        includeIgnored: true,
+        allowCode: ignoreFlag
+      })
       if (res.status === "miss") {
         missed.push(tok)
         continue

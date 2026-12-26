@@ -1,3 +1,13 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-26 02:14:38
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-26 23:37:39
+ * @FilePath: /petit-plugin/apps/daily.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
 import { PlanetApp, rule } from "../src/app/base.js"
 import { dailyStore, splitTaskTokens } from "../src/daily/store.js"
 import { dailyCard, dailyText } from "../src/render/dailyCard.js"
@@ -10,12 +20,13 @@ const lastAutoCheck = new Map()
 
 /**
  * 每日日常清单（北京时间 06:00 自动重置）
- *   p日常                    查看今日日常清单（绑 CK 时自动同步签到状态与首次友邻）
- *   p日常 完成/打卡/勾选 <项…> 批量标记完成（支持简称与「全部友邻」）
- *   p日常 取消/撤销 <项…>     取消已完成标记
- *   p日常 忽略/恢复 <项…>     跨天长期忽略或恢复
- *   p日常 添加/删除 <名称>    自定义日常项
- *   p日常 同步友邻            从米游社同步最新入住友邻与签到状态
+ *   p日常                        查看今日日常清单（附带短码编号，绑 CK 自动同步签到与友邻）
+ *   p打卡 <编号/名称…>           快捷批量打卡（支持 p打卡1 3 5、p打卡 1-4 与「全部友邻」）
+ *   p日常 完成/打卡/勾选 <项…>   批量标记完成
+ *   p取消打卡 / p日常 取消 <项…> 取消已完成标记
+ *   p日常 忽略/恢复 <项…>        跨天长期忽略或恢复
+ *   p日常 添加/删除 <名称>       自定义日常项
+ *   p日常 同步友邻               从米游社同步最新入住友邻与签到状态
  */
 export class Daily extends PlanetApp {
   constructor() {
@@ -25,10 +36,11 @@ export class Daily extends PlanetApp {
       rule: [
         { reg: rule("日常\\s*(?:帮助|help)$"), fnc: "showHelp" },
         { reg: rule("日常\\s*同步(?:友邻)?$"), fnc: "syncMys" },
-        { reg: rule("日常\\s*(?:完成|打卡|勾选|做完)\\s+(.+)$"), fnc: "markDone" },
-        { reg: rule("日常\\s*(?:取消|撤销|未完成)\\s+(.+)$"), fnc: "markUndone" },
-        { reg: rule("日常\\s*忽略\\s+(.+)$"), fnc: "ignoreTask" },
-        { reg: rule("日常\\s*(?:恢复|取消忽略)\\s+(.+)$"), fnc: "restoreTask" },
+        { reg: rule("(?:日常\\s*(?:完成|打卡|勾选|做完)|打卡)\\s*(.+)$"), fnc: "markDone" },
+        { reg: rule("打卡$"), fnc: "punchHint" },
+        { reg: rule("(?:日常\\s*(?:取消|撤销|未完成)|(?:取消|撤销)打卡)\\s*(.+)$"), fnc: "markUndone" },
+        { reg: rule("日常\\s*忽略\\s*(.+)$"), fnc: "ignoreTask" },
+        { reg: rule("日常\\s*(?:恢复|取消忽略)\\s*(.+)$"), fnc: "restoreTask" },
         { reg: rule("日常\\s*(?:添加|新增)\\s+(.+)$"), fnc: "addCustom" },
         { reg: rule("日常\\s*(?:删除|移除)\\s+(.+)$"), fnc: "removeCustom" },
         { reg: rule("(?:日常|日常清单|每日清单)$"), fnc: "showDaily" }
@@ -160,11 +172,20 @@ export class Daily extends PlanetApp {
     return lines.join("\n")
   }
 
+  async punchHint(e) {
+    if (!this.enabled) return false
+    return e.reply(
+      "用法：p打卡 1 3 5 或 p打卡 1-4 或 p打卡 种田 砍树\n先发 p日常 查看各项编号，取消用 p取消打卡 1。",
+      false,
+      { at: false }
+    )
+  }
+
   async markDone(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("日常\\s*(?:完成|打卡|勾选|做完)\\s+(.+)$"))
+    const m = this.match(e, rule("(?:日常\\s*(?:完成|打卡|勾选|做完)|打卡)\\s*(.+)$"))
     const tokens = splitTaskTokens(m?.[1])
-    if (!tokens.length) return e.reply("用法：p日常 完成 <日常项…>（支持一次多项，如 p日常 完成 种田 砍树）", false, { at: false })
+    if (!tokens.length) return this.punchHint(e)
     const res = dailyStore.setTasksDone(this.uid(e), tokens, true)
     if (res.view.allDone && res.updated.length) void setMsgEmojiLike(e, EMOJI.PARTY)
     else if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
@@ -174,9 +195,9 @@ export class Daily extends PlanetApp {
 
   async markUndone(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("日常\\s*(?:取消|撤销|未完成)\\s+(.+)$"))
+    const m = this.match(e, rule("(?:日常\\s*(?:取消|撤销|未完成)|(?:取消|撤销)打卡)\\s*(.+)$"))
     const tokens = splitTaskTokens(m?.[1])
-    if (!tokens.length) return e.reply("用法：p日常 取消 <日常项…>", false, { at: false })
+    if (!tokens.length) return e.reply("用法：p取消打卡 1 3 或 p日常 取消 <编号/名称…>", false, { at: false })
     const res = dailyStore.setTasksDone(this.uid(e), tokens, false)
     if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
     else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
@@ -185,9 +206,9 @@ export class Daily extends PlanetApp {
 
   async ignoreTask(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("日常\\s*忽略\\s+(.+)$"))
+    const m = this.match(e, rule("日常\\s*忽略\\s*(.+)$"))
     const tokens = splitTaskTokens(m?.[1])
-    if (!tokens.length) return e.reply("用法：p日常 忽略 <日常项…>（长期隐藏，跨天不重置）", false, { at: false })
+    if (!tokens.length) return e.reply("用法：p日常 忽略 <编号/名称…>（长期隐藏，跨天不重置）", false, { at: false })
     const res = dailyStore.setTasksIgnored(this.uid(e), tokens, true)
     if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
     else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
@@ -196,9 +217,9 @@ export class Daily extends PlanetApp {
 
   async restoreTask(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("日常\\s*(?:恢复|取消忽略)\\s+(.+)$"))
+    const m = this.match(e, rule("日常\\s*(?:恢复|取消忽略)\\s*(.+)$"))
     const tokens = splitTaskTokens(m?.[1])
-    if (!tokens.length) return e.reply("用法：p日常 恢复 <日常项…>", false, { at: false })
+    if (!tokens.length) return e.reply("用法：p日常 恢复 <名称…>", false, { at: false })
     const res = dailyStore.setTasksIgnored(this.uid(e), tokens, false)
     if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
     else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
@@ -236,10 +257,10 @@ export class Daily extends PlanetApp {
     return e.reply(
       [
         "【每日日常清单】每日北京时间 06:00 自动重置",
-        "· p日常 —— 查看今日打卡清单卡片",
-        "· p日常 完成 <项…> —— 批量打卡（支持简称与「全部友邻」）",
-        "· p日常 取消 <项…> —— 撤销已完成标记",
-        "· p日常 忽略 <项…> —— 长期忽略（跨天保持生效）",
+        "· p日常 —— 查看今日打卡清单卡片（每项右侧附带短码编号）",
+        "· p打卡 <编号/项…> —— 快捷批量打卡（如 p打卡 1 3 5、p打卡1 3 5、p打卡 1-4、p打卡 全部友邻）",
+        "· p取消打卡 <编号/项…> —— 撤销已完成标记（同 p日常 取消）",
+        "· p日常 忽略 <编号/项…> —— 长期忽略（跨天保持生效）",
         "· p日常 恢复 <项…> —— 恢复已忽略的项",
         "· p日常 添加 / 删除 <名称> —— 自定义日常项",
         "· p日常 同步友邻 —— 从米游社同步入住友邻与签到状态"
