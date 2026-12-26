@@ -15,7 +15,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { getPluginInfo, getPluginVersion } from "../src/utils/version.js"
 import { log, LOG_PREFIX, redactSecrets, containsCookieSecret } from "../src/utils/logger.js"
-import { EMOJI, setMsgEmojiLike, recallMessage, mentionedUserId } from "../src/utils/message.js"
+import { EMOJI, setMsgEmojiLike, recallMessage, reactOrReply, extractMessageIds, mentionedUserId } from "../src/utils/message.js"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -123,7 +123,7 @@ test("setMsgEmojiLike supports standard setReaction, Milky, OneBot v11, and grac
   assert.equal(ok2, true)
   assert.deepEqual(milkyCalls, [[10086, 99, String(EMOJI.PARTY), true]])
 
-  // 3) 旧版 OneBot v11
+  // 3) 旧版 OneBot v11（emoji_id 统一字符串）
   const obCalls = []
   const ok3 = await setMsgEmojiLike(
     {
@@ -138,9 +138,40 @@ test("setMsgEmojiLike supports standard setReaction, Milky, OneBot v11, and grac
     EMOJI.TEA
   )
   assert.equal(ok3, true)
-  assert.deepEqual(obCalls, [["set_msg_emoji_like", { message_id: "m-1", emoji_id: EMOJI.TEA, set: true }]])
+  assert.deepEqual(obCalls, [["set_msg_emoji_like", { message_id: "m-1", emoji_id: String(EMOJI.TEA), set: true }]])
 
-  // 4) 失败与异常静默返回 false
+  // 4) 逐层降级：setReaction 返回 status=failed -> set_msg_emoji_like 抛错 -> 降级到 Lagrange set_group_reaction
+  const fallbackCalls = []
+  const ok4 = await setMsgEmojiLike(
+    {
+      group_id: "10086",
+      seq: 55,
+      message_id: "m-lag",
+      group: {
+        async setReaction() {
+          fallbackCalls.push("setReaction")
+          return { status: "failed" }
+        }
+      },
+      bot: {
+        async sendApi(action, params) {
+          fallbackCalls.push([action, params])
+          if (action === "set_msg_emoji_like") throw new Error("unsupported")
+          return { retcode: 0 }
+        }
+      }
+    },
+    EMOJI.OK
+  )
+  assert.equal(ok4, true)
+  assert.equal(fallbackCalls[0], "setReaction")
+  assert.equal(fallbackCalls[1][0], "set_msg_emoji_like")
+  assert.deepEqual(fallbackCalls[2], [
+    "set_group_reaction",
+    { group_id: 10086, message_id: "m-lag", code: String(EMOJI.OK), is_add: true }
+  ])
+
+  // 5) 全部不支持或异常时静默返回 false
   assert.equal(await setMsgEmojiLike({}, EMOJI.OK), false)
   assert.equal(
     await setMsgEmojiLike(
@@ -156,6 +187,85 @@ test("setMsgEmojiLike supports standard setReaction, Milky, OneBot v11, and grac
     ),
     false
   )
+})
+
+test("extractMessageIds and reactOrReply support reaction-first, text fallback, delayed recall, and manual recallNow", async () => {
+  assert.deepEqual(extractMessageIds({ message_id: 101 }), ["101"])
+  assert.deepEqual(extractMessageIds([{ data: { message_id: "abc" } }, { seq: 202 }, { message_id: "abc" }]), [
+    "abc",
+    "202"
+  ])
+
+  // 1) 贴表情成功时不发送回退文本
+  let replyCount = 0
+  const hit = await reactOrReply(
+    {
+      seq: 1,
+      group: { async setReaction() { return true } },
+      async reply() {
+        replyCount++
+        return { message_id: "never" }
+      }
+    },
+    EMOJI.TEA,
+    "正在处理…"
+  )
+  assert.equal(hit.reacted, true)
+  assert.equal(hit.replied, false)
+  assert.equal(replyCount, 0)
+
+  // 2) 贴表情失败时改发回退文本，并按 recallAfterMs 自动撤回
+  const deleted = []
+  const auto = await reactOrReply(
+    {
+      async reply(text) {
+        return { message_id: `sent:${text}` }
+      },
+      bot: {
+        async sendApi(action, params) {
+          if (action === "delete_msg") {
+            deleted.push(params.message_id)
+            return { retcode: 0 }
+          }
+          return { status: "failed" }
+        }
+      }
+    },
+    EMOJI.TEA,
+    "正在处理…",
+    { recallAfterMs: 25 }
+  )
+  assert.equal(auto.reacted, false)
+  assert.equal(auto.replied, true)
+  assert.deepEqual(auto.messageIds, ["sent:正在处理…"])
+  assert.equal(deleted.length, 0)
+  await new Promise((r) => setTimeout(r, 60))
+  assert.deepEqual(deleted, ["sent:正在处理…"])
+
+  // 3) 支持提前 recallNow() 立即撤回且幂等，不重复撤回；recall: false 时不自动撤回
+  const manualDeleted = []
+  const manual = await reactOrReply(
+    {
+      async reply() {
+        return { message_id: "tmp-99" }
+      },
+      bot: {
+        async sendApi(action, params) {
+          if (action === "delete_msg") {
+            manualDeleted.push(params.message_id)
+            return { retcode: 0 }
+          }
+          return { retcode: 100 }
+        }
+      }
+    },
+    EMOJI.TEA,
+    "处理中…",
+    { recallSec: 60 }
+  )
+  assert.equal(await manual.recallNow(), true)
+  assert.equal(await manual.recallNow(), false)
+  assert.deepEqual(manualDeleted, ["tmp-99"])
 })
 
 test("recallMessage and mentionedUserId handle adapter variants safely", async () => {

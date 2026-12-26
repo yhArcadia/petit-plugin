@@ -10,7 +10,7 @@ import { isExpired } from "../src/site/time.js"
 import { rolesByCookie, HYG_BIZ } from "../src/mys/account.js"
 import { resolveHygAccount, setBoundRecord, removeBoundRecord, findAccountByUid } from "../src/mys/context.js"
 import { log, containsCookieSecret } from "../src/utils/logger.js"
-import { EMOJI, setMsgEmojiLike, recallMessage } from "../src/utils/message.js"
+import { EMOJI, setMsgEmojiLike, recallMessage, reactOrReply } from "../src/utils/message.js"
 
 /** 万象收藏分类图标/配色 */
 const CAT_ICON = { 1: "🐾", 2: "🌱", 3: "🍲", 4: "🪑", 5: "👕", 6: "🧳" }
@@ -85,15 +85,16 @@ export class Mys extends PlanetApp {
       return e.reply("这不像米游社 Cookie 哦，需要包含 ltuid / ltoken / cookie_token。", false, { at: false })
     }
 
-    void setMsgEmojiLike(e, EMOJI.TEA)
-    await e.reply("正在验证 Cookie 并同步星布谷地角色…", false, { at: false })
+    const ack = await reactOrReply(e, EMOJI.TEA, "正在验证 Cookie 并同步星布谷地角色…", { recallSec: 20 })
     let roles
     try {
       roles = await rolesByCookie(ck)
     } catch (err) {
+      void ack.recallNow()
       void setMsgEmojiLike(e, EMOJI.NO)
       return e.reply(`Cookie 无效：${err.message}`, false, { at: false })
     }
+    void ack.recallNow()
     const hyg = roles.filter((r) => HYG_BIZ.has(r.biz))
     if (!hyg.length) {
       void setMsgEmojiLike(e, EMOJI.SHRUG)

@@ -3,7 +3,7 @@ import { dailyStore, splitTaskTokens } from "../src/daily/store.js"
 import { dailyCard, dailyText } from "../src/render/dailyCard.js"
 import { resolveHygAccount } from "../src/mys/context.js"
 import { fetchHygIndex, fetchSignInfo } from "../src/mys/hygApi.js"
-import { EMOJI, setMsgEmojiLike } from "../src/utils/message.js"
+import { EMOJI, setMsgEmojiLike, reactOrReply } from "../src/utils/message.js"
 
 const SYNC_COOLDOWN_MS = 5 * 60 * 1000
 const lastAutoCheck = new Map()
@@ -61,6 +61,7 @@ export class Daily extends PlanetApp {
 
     const payload = {}
     const tasks = []
+    const errors = []
 
     if (needSign) {
       tasks.push(
@@ -68,7 +69,9 @@ export class Daily extends PlanetApp {
           .then((info) => {
             if (info?.isSign) payload.signDone = true
           })
-          .catch(() => {})
+          .catch((err) => {
+            errors.push(err?.message || String(err))
+          })
       )
     }
     if (needNeighbors) {
@@ -77,7 +80,9 @@ export class Daily extends PlanetApp {
           .then((idx) => {
             if (idx?.npcList?.length) payload.neighbors = idx.npcList
           })
-          .catch(() => {})
+          .catch((err) => {
+            errors.push(err?.message || String(err))
+          })
       )
     }
 
@@ -88,10 +93,11 @@ export class Daily extends PlanetApp {
         bound: true,
         nickname: acc.nickname || "",
         synced: res.syncedDone,
-        neighborCount: res.neighborCount
+        neighborCount: res.neighborCount,
+        errors
       }
     }
-    return { bound: true, nickname: acc.nickname || "", synced: [] }
+    return { bound: true, nickname: acc.nickname || "", synced: [], errors }
   }
 
   async replyCard(e, qq, { playerName = "", mysBound = false } = {}) {
@@ -120,8 +126,13 @@ export class Daily extends PlanetApp {
       void setMsgEmojiLike(e, EMOJI.SHRUG)
       return e.reply("还没绑定米游社账号，先发 p绑定ck <Cookie> 即可自动同步入住友邻与签到状态。", false, { at: false })
     }
-    void setMsgEmojiLike(e, EMOJI.TEA)
+    const ack = await reactOrReply(e, EMOJI.TEA, "正在同步米游社友邻与签到状态…", { recallSec: 20 })
     const sync = await this.trySyncAccount(qq, { forceNeighbors: true, forceSign: true })
+    void ack.recallNow()
+    if (sync.errors?.length && !sync.neighborCount && !sync.synced.length) {
+      void setMsgEmojiLike(e, EMOJI.NO)
+      return e.reply("同步米游社数据失败，可能是 Cookie 已失效或接口异常，请稍后再试或私聊重新 p绑定ck。", false, { at: false })
+    }
     void setMsgEmojiLike(e, EMOJI.OK)
     return this.replyCard(e, qq, {
       playerName: sync.nickname || e?.sender?.card || e?.sender?.nickname || "",

@@ -23,7 +23,7 @@ import { getHygToken, fetchMarketHome, fetchGoodsList } from "../src/mys/marketA
 import { resolveHygAccount, boundRecord } from "../src/mys/context.js"
 import { recognizeShop } from "../src/ocr/ocr.js"
 import { log } from "../src/utils/logger.js"
-import { EMOJI, setMsgEmojiLike } from "../src/utils/message.js"
+import { EMOJI, setMsgEmojiLike, reactOrReply } from "../src/utils/message.js"
 import os from "node:os"
 
 /**
@@ -396,8 +396,7 @@ export class Community extends PlanetApp {
     const idt = await this.identity(e)
     if (!idt) return this.needStarCode(e)
 
-    void setMsgEmojiLike(e, EMOJI.TEA)
-    await e.reply("正在识别截图…", false, { at: false })
+    const ack = await reactOrReply(e, EMOJI.TEA, "正在识别截图…", { recallSec: 30 })
 
     const tmp = path.join(os.tmpdir(), `planet-shop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.png`)
     try {
@@ -405,6 +404,7 @@ export class Community extends PlanetApp {
       if (!r.ok) throw new Error(`HTTP ${r.status}`)
       fs.writeFileSync(tmp, Buffer.from(await r.arrayBuffer()))
     } catch (err) {
+      void ack.recallNow()
       void setMsgEmojiLike(e, EMOJI.NO)
       return e.reply(`下载截图失败：${err.message}`, false, { at: false })
     }
@@ -413,6 +413,7 @@ export class Community extends PlanetApp {
     try {
       res = await recognizeShop(tmp)
     } finally {
+      void ack.recallNow()
       try {
         fs.unlinkSync(tmp)
       } catch {

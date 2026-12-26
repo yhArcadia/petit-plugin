@@ -8,7 +8,7 @@ import { resetIconIndex } from "../src/site/icons.js"
 import { resetOcrDict } from "../src/ocr/ocr.js"
 import { pruneShops } from "../src/site/shops.js"
 import { log } from "../src/utils/logger.js"
-import { EMOJI, setMsgEmojiLike } from "../src/utils/message.js"
+import { EMOJI, setMsgEmojiLike, reactOrReply } from "../src/utils/message.js"
 
 const SCRIPT = path.join(pluginRoot, "scripts", "sync-data.mjs")
 let syncInflight = null
@@ -97,9 +97,9 @@ export class Sync extends PlanetApp {
       return e.reply("数据同步正在进行中，请稍候。", false, { at: false })
     }
 
-    void setMsgEmojiLike(e, EMOJI.TEA)
-    await e.reply("正在同步图鉴数据…", false, { at: false })
+    const ack = await reactOrReply(e, EMOJI.TEA, "正在同步图鉴数据…", { recallSec: 60 })
     const r = await this.runSync(false)
+    void ack.recallNow()
     const tail = r.out.split("\n").filter(Boolean).slice(-6).join("\n")
     if (r.code !== 0) {
       void setMsgEmojiLike(e, EMOJI.NO)
