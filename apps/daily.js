@@ -11,7 +11,7 @@
 import { PlanetApp, rule } from "../src/app/base.js"
 import { dailyStore, splitTaskTokens } from "../src/daily/store.js"
 import { dailyCard, dailyText } from "../src/render/dailyCard.js"
-import { resolveHygAccount } from "../src/mys/context.js"
+import { resolveHygAccount, boundRecord } from "../src/mys/context.js"
 import { fetchHygIndex, fetchSignInfo } from "../src/mys/hygApi.js"
 import { EMOJI, setMsgEmojiLike, reactOrReply } from "../src/utils/message.js"
 
@@ -112,11 +112,19 @@ export class Daily extends PlanetApp {
     return { bound: true, nickname: acc.nickname || "", synced: [], errors }
   }
 
-  async replyCard(e, qq, { playerName = "", mysBound = false } = {}) {
-    const view = dailyStore.getView(qq)
-    return this.sendCard(e, dailyCard(view, { playerName, mysBound }), {
+  localCardMeta(e, qq, view) {
+    const rec = boundRecord(qq)
+    return {
+      playerName: rec?.nickname || e?.sender?.card || e?.sender?.nickname || "",
+      mysBound: Boolean(rec?.ck || view?.hasSyncedNeighbors)
+    }
+  }
+
+  async replyCard(e, qq, { view = null, playerName = "", mysBound = false, text = "" } = {}) {
+    const v = view || dailyStore.getView(qq)
+    return this.sendCard(e, dailyCard(v, { playerName, mysBound }), {
       tag: "daily",
-      text: dailyText(view, { playerName })
+      text: text || dailyText(v, { playerName })
     })
   }
 
@@ -172,6 +180,35 @@ export class Daily extends PlanetApp {
     return lines.join("\n")
   }
 
+  formatUnmatchedNote(res) {
+    const lines = []
+    for (const a of res.ambiguous || []) {
+      lines.push(`「${a.token}」匹配到多项：${a.candidates.join(" / ")}，请写更具体一点`)
+    }
+    if (res.missed?.length) {
+      lines.push(`未找到：${res.missed.join("、")}`)
+    }
+    return lines.join("\n")
+  }
+
+  async replyBatchMutation(e, qq, actionLabel, res, { partyOnAllDone = false } = {}) {
+    if (res.updated.length) {
+      void setMsgEmojiLike(e, partyOnAllDone && res.view.allDone ? EMOJI.PARTY : EMOJI.OK)
+      const meta = this.localCardMeta(e, qq, res.view)
+      const sent = await this.replyCard(e, qq, {
+        view: res.view,
+        ...meta,
+        text: this.formatBatchResult(actionLabel, res)
+      })
+      const note = this.formatUnmatchedNote(res)
+      if (note) await e.reply(note, false, { at: false })
+      return sent
+    }
+    if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
+    else void setMsgEmojiLike(e, EMOJI.OK)
+    return e.reply(this.formatBatchResult(actionLabel, res), false, { at: false })
+  }
+
   async punchHint(e) {
     if (!this.enabled) return false
     return e.reply(
@@ -186,11 +223,9 @@ export class Daily extends PlanetApp {
     const m = this.match(e, rule("(?:日常\\s*(?:完成|打卡|勾选|做完)|打卡)\\s*(.+)$"))
     const tokens = splitTaskTokens(m?.[1])
     if (!tokens.length) return this.punchHint(e)
-    const res = dailyStore.setTasksDone(this.uid(e), tokens, true)
-    if (res.view.allDone && res.updated.length) void setMsgEmojiLike(e, EMOJI.PARTY)
-    else if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
-    else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
-    return e.reply(this.formatBatchResult("打卡", res), false, { at: false })
+    const qq = this.uid(e)
+    const res = dailyStore.setTasksDone(qq, tokens, true)
+    return this.replyBatchMutation(e, qq, "打卡", res, { partyOnAllDone: true })
   }
 
   async markUndone(e) {
@@ -198,10 +233,9 @@ export class Daily extends PlanetApp {
     const m = this.match(e, rule("(?:日常\\s*(?:取消|撤销|未完成)|(?:取消|撤销)打卡)\\s*(.+)$"))
     const tokens = splitTaskTokens(m?.[1])
     if (!tokens.length) return e.reply("用法：p取消打卡 1 3 或 p日常 取消 <编号/名称…>", false, { at: false })
-    const res = dailyStore.setTasksDone(this.uid(e), tokens, false)
-    if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
-    else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
-    return e.reply(this.formatBatchResult("取消打卡", res), false, { at: false })
+    const qq = this.uid(e)
+    const res = dailyStore.setTasksDone(qq, tokens, false)
+    return this.replyBatchMutation(e, qq, "取消打卡", res)
   }
 
   async ignoreTask(e) {
@@ -209,10 +243,9 @@ export class Daily extends PlanetApp {
     const m = this.match(e, rule("日常\\s*忽略\\s*(.+)$"))
     const tokens = splitTaskTokens(m?.[1])
     if (!tokens.length) return e.reply("用法：p日常 忽略 <编号/名称…>（长期隐藏，跨天不重置）", false, { at: false })
-    const res = dailyStore.setTasksIgnored(this.uid(e), tokens, true)
-    if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
-    else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
-    return e.reply(this.formatBatchResult("长期忽略", res), false, { at: false })
+    const qq = this.uid(e)
+    const res = dailyStore.setTasksIgnored(qq, tokens, true)
+    return this.replyBatchMutation(e, qq, "长期忽略", res)
   }
 
   async restoreTask(e) {
@@ -220,36 +253,47 @@ export class Daily extends PlanetApp {
     const m = this.match(e, rule("日常\\s*(?:恢复|取消忽略)\\s*(.+)$"))
     const tokens = splitTaskTokens(m?.[1])
     if (!tokens.length) return e.reply("用法：p日常 恢复 <名称…>", false, { at: false })
-    const res = dailyStore.setTasksIgnored(this.uid(e), tokens, false)
-    if (res.updated.length) void setMsgEmojiLike(e, EMOJI.OK)
-    else if (res.missed.length || res.ambiguous.length) void setMsgEmojiLike(e, EMOJI.SHRUG)
-    return e.reply(this.formatBatchResult("恢复", res), false, { at: false })
+    const qq = this.uid(e)
+    const res = dailyStore.setTasksIgnored(qq, tokens, false)
+    return this.replyBatchMutation(e, qq, "恢复", res)
   }
 
   async addCustom(e) {
     if (!this.enabled) return false
     const m = this.match(e, rule("日常\\s*(?:添加|新增)\\s+(.+)$"))
     const name = (m?.[1] || "").trim()
-    const res = dailyStore.addCustomTask(this.uid(e), name)
+    const qq = this.uid(e)
+    const res = dailyStore.addCustomTask(qq, name)
     if (!res.ok) {
       void setMsgEmojiLike(e, EMOJI.SHRUG)
       return e.reply(res.reason, false, { at: false })
     }
     void setMsgEmojiLike(e, EMOJI.OK)
-    return e.reply(`已添加自定义日常「${res.task.name}」（今日进度 ${res.view.doneCount}/${res.view.totalCount}）`, false, { at: false })
+    const meta = this.localCardMeta(e, qq, res.view)
+    return this.replyCard(e, qq, {
+      view: res.view,
+      ...meta,
+      text: `已添加自定义日常「${res.task.name}」（今日进度 ${res.view.doneCount}/${res.view.totalCount}）`
+    })
   }
 
   async removeCustom(e) {
     if (!this.enabled) return false
     const m = this.match(e, rule("日常\\s*(?:删除|移除)\\s+(.+)$"))
     const name = (m?.[1] || "").trim()
-    const res = dailyStore.removeCustomTask(this.uid(e), name)
+    const qq = this.uid(e)
+    const res = dailyStore.removeCustomTask(qq, name)
     if (!res.ok) {
       void setMsgEmojiLike(e, EMOJI.SHRUG)
       return e.reply(res.reason, false, { at: false })
     }
     void setMsgEmojiLike(e, EMOJI.OK)
-    return e.reply(`已删除自定义日常「${res.removed.name}」`, false, { at: false })
+    const meta = this.localCardMeta(e, qq, res.view)
+    return this.replyCard(e, qq, {
+      view: res.view,
+      ...meta,
+      text: `已删除自定义日常「${res.removed.name}」`
+    })
   }
 
   async showHelp(e) {

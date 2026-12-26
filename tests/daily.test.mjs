@@ -242,4 +242,9 @@ test("short codes stay sequential with visual order, support ranges/ignore/undo,
   assert.equal(undoRe.exec("p取消打卡1 3")?.[1], "1 3")
   assert.equal(undoRe.exec("p取消打卡 2")?.[1], "2")
   assert.equal(undoRe.exec("p日常 取消 2")?.[1], "2")
+
+  // 校验变更成功时立刻贴表情并发送最新版日常卡片，零变更回纯文本
+  assert.match(dailySrc, /async replyBatchMutation\(/)
+  assert.match(dailySrc, /if \(res\.updated\.length\)[\s\S]*?setMsgEmojiLike\([\s\S]*?this\.replyCard\(/)
+  assert.match(dailySrc, /const note = this\.formatUnmatchedNote\(res\)/)
 })
