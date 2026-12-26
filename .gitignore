@@ -10,6 +10,7 @@ data/cdk-used.json
 data/bind.json
 data/starcode.json
 data/shops.json
+data/codex-sync/
 data/maapetit/
 data/img-cache/
 data/settings.json

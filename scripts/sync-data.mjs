@@ -1,4 +1,5 @@
 // 图鉴数据自动同步：从 xinggu.i7f.cn 公开接口拉取（菜谱/友邻/花卉/星海/兑换码）
+// 写入运行时目录 data/codex-sync/（已由 .gitignore 忽略），不修改仓库内置快照 data/codex/。
 // 用法：
 //   node scripts/sync-data.mjs            只同步有变化的
 //   node scripts/sync-data.mjs --force    强制重写
@@ -6,12 +7,13 @@
 // 说明：这些接口都带 version 字段，版本没变就跳过，避免无意义写盘。
 import fs from "node:fs/promises"
 import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { cstDate } from "../src/site/time.js"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const CODEX = path.join(ROOT, "data", "codex")
-const STATE = path.join(CODEX, "sync-state.json")
+export const CODEX_SEED = path.join(ROOT, "data", "codex")
+export const CODEX_SYNC = path.join(ROOT, "data", "codex-sync")
+const STATE = path.join(CODEX_SYNC, "sync-state.json")
 const UA = "petit-plugin/1.0 (data sync; low rate)"
 const BASE = "https://xinggu.i7f.cn/api"
 const HOLYFOX_CODES_URL = "https://petiti-planet.holyfox.net/api/codes"
@@ -41,21 +43,64 @@ async function getJSON(p, retries = 2) {
   }
 }
 
-async function readState() {
+async function exists(file) {
   try {
-    return JSON.parse(await fs.readFile(STATE, "utf8"))
+    await fs.access(file)
+    return true
   } catch {
-    return { versions: {}, updatedAt: "" }
+    return false
   }
 }
 
-async function writeJSON(file, data) {
-  if (DRY) {
+async function readJsonFile(file) {
+  try {
+    const parsed = JSON.parse(await fs.readFile(file, "utf8"))
+    return parsed && typeof parsed === "object" ? parsed : null
+  } catch {
+    return null
+  }
+}
+
+export async function readState(syncDir = CODEX_SYNC, seedDir = CODEX_SEED) {
+  const fromSync = await readJsonFile(path.join(syncDir, "sync-state.json"))
+  if (fromSync) return fromSync
+  const fromSeed = await readJsonFile(path.join(seedDir, "sync-state.json"))
+  if (fromSeed) return { versions: { ...(fromSeed.versions || {}) }, updatedAt: fromSeed.updatedAt || "" }
+  return { versions: {}, updatedAt: "" }
+}
+
+export async function shouldSkipJob({
+  key,
+  file,
+  version,
+  state,
+  seedState = null,
+  force = false,
+  syncDir = CODEX_SYNC,
+  seedDir = CODEX_SEED
+}) {
+  if (force || version == null) return false
+  const prev = state?.versions?.[key]
+  if (prev == null || prev !== version) return false
+  if (await exists(path.join(syncDir, file))) return true
+  if (seedState?.versions?.[key] === version && (await exists(path.join(seedDir, file)))) return true
+  return false
+}
+
+export async function writeJSON(file, data, { dry = DRY } = {}) {
+  if (dry) {
     log(`[dry] 会写入 ${path.relative(ROOT, file)}（${JSON.stringify(data).length} 字节）`)
     return
   }
   await fs.mkdir(path.dirname(file), { recursive: true })
-  await fs.writeFile(file, JSON.stringify(data, null, 1), "utf8")
+  const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp`
+  try {
+    await fs.writeFile(tmp, JSON.stringify(data, null, 1), "utf8")
+    await fs.rename(tmp, file)
+  } catch (err) {
+    await fs.unlink(tmp).catch(() => {})
+    throw err
+  }
 }
 
 /** 菜谱：xinggu 字段已经很接近，做一次映射 */
@@ -183,89 +228,106 @@ const JOBS = [
   { key: "starsea", path: "/starsea", file: "island-maps.json", map: mapStarsea, label: "星屿" }
 ]
 
-const state = await readState()
-const summary = []
-let changed = 0
-let okCount = 0
-let failCount = 0
+export async function runSyncData() {
+  const seedState = await readJsonFile(path.join(CODEX_SEED, "sync-state.json"))
+  const state = await readState(CODEX_SYNC, CODEX_SEED)
+  const summary = []
+  let changed = 0
+  let okCount = 0
+  let failCount = 0
 
-for (const job of JOBS) {
-  try {
-    const data = await getJSON(job.path)
-    const mapped = job.map(data)
-    const prev = state.versions?.[job.key]
-    const same = prev != null && prev === mapped.version && !FORCE
-    if (same) {
+  for (const job of JOBS) {
+    try {
+      const data = await getJSON(job.path)
+      const mapped = job.map(data)
+      const prev = state.versions?.[job.key]
+      const same = await shouldSkipJob({
+        key: job.key,
+        file: job.file,
+        version: mapped.version,
+        state,
+        seedState,
+        force: FORCE,
+        syncDir: CODEX_SYNC,
+        seedDir: CODEX_SEED
+      })
+      if (same) {
+        okCount++
+        log(`= ${job.label} 版本未变（v${mapped.version}），跳过`)
+        summary.push(`${job.label} 未变`)
+        continue
+      }
+      await writeJSON(path.join(CODEX_SYNC, job.file), mapped)
+      state.versions = { ...(state.versions || {}), [job.key]: mapped.version }
+      changed++
       okCount++
-      log(`= ${job.label} 版本未变（v${mapped.version}），跳过`)
-      summary.push(`${job.label} 未变`)
-      continue
+      const count = mapped.count ?? mapped.flowerCount ?? (mapped.maps || []).length
+      log(`✓ ${job.label} 已更新 v${prev ?? "?"} → v${mapped.version}（${count} 条）`)
+      summary.push(`${job.label} 更新到 v${mapped.version}`)
+    } catch (err) {
+      failCount++
+      log(`✗ ${job.label} 同步失败：${err.message}`)
+      summary.push(`${job.label} 失败：${err.message}`)
     }
-    await writeJSON(path.join(CODEX, job.file), mapped)
-    state.versions = { ...(state.versions || {}), [job.key]: mapped.version }
-    changed++
+    await new Promise((r) => setTimeout(r, 400))
+  }
+
+  // 兑换码：两个数据源分别落盘，运行时合并去重
+  try {
+    const codes = await getJSON("/redeem-codes")
+    const list = (codes.items || []).map((c) => ({
+      code: c.code,
+      reward: c.reward || "",
+      scope: c.scope || "",
+      expires: String(c.expiry || "").slice(0, 10),
+      note: c.note || ""
+    }))
+    const instructions = Array.isArray(codes.instructions)
+      ? codes.instructions.filter(Boolean).join("\n")
+      : String(codes.instructions || "")
+    await writeJSON(path.join(CODEX_SYNC, "codes.json"), { count: list.length, items: list, instructions })
     okCount++
-    const count = mapped.count ?? mapped.flowerCount ?? (mapped.maps || []).length
-    log(`✓ ${job.label} 已更新 v${prev ?? "?"} → v${mapped.version}（${count} 条）`)
-    summary.push(`${job.label} 更新到 v${mapped.version}`)
+    summary.push(`兑换码 xinggu ${list.length} 条`)
   } catch (err) {
     failCount++
-    log(`✗ ${job.label} 同步失败：${err.message}`)
-    summary.push(`${job.label} 失败：${err.message}`)
+    summary.push(`兑换码 xinggu 失败：${err.message}`)
   }
-  await new Promise((r) => setTimeout(r, 400))
+
+  try {
+    const list = await fetchHolyfoxCodes()
+    await writeJSON(path.join(CODEX_SYNC, "codes-holyfox.json"), { count: list.length, items: list })
+    okCount++
+    summary.push(`兑换码 holyfox ${list.length} 条`)
+  } catch (err) {
+    failCount++
+    summary.push(`兑换码 holyfox 失败：${err.message}`)
+  }
+
+  // 同步 MaaPetit 手册数据（生物 / 作物 / 花卉 / 友邻 / 星海 / 料理）
+  try {
+    const { syncMaapetit } = await import("./sync-maapetit.mjs")
+    const n = await syncMaapetit()
+    okCount++
+    summary.push(`MaaPetit ${n} 个文件更新`)
+  } catch (err) {
+    failCount++
+    summary.push(`MaaPetit 同步失败：${err.message}`)
+  }
+
+  if (!DRY && okCount > 0) {
+    state.updatedAt = new Date().toISOString()
+    state.changed = changed
+    await writeJSON(STATE, state, { dry: false })
+  }
+
+  log(`完成：${changed} 项有更新`)
+  console.log(summary.join(" | "))
+  if (okCount === 0 && failCount > 0) {
+    process.exitCode = 1
+  }
 }
 
-// 兑换码：两个数据源分别落盘，运行时合并去重
-try {
-  const codes = await getJSON("/redeem-codes")
-  const list = (codes.items || []).map((c) => ({
-    code: c.code,
-    reward: c.reward || "",
-    scope: c.scope || "",
-    expires: String(c.expiry || "").slice(0, 10),
-    note: c.note || ""
-  }))
-  const instructions = Array.isArray(codes.instructions)
-    ? codes.instructions.filter(Boolean).join("\n")
-    : String(codes.instructions || "")
-  await writeJSON(path.join(CODEX, "codes.json"), { count: list.length, items: list, instructions })
-  okCount++
-  summary.push(`兑换码 xinggu ${list.length} 条`)
-} catch (err) {
-  failCount++
-  summary.push(`兑换码 xinggu 失败：${err.message}`)
-}
-
-try {
-  const list = await fetchHolyfoxCodes()
-  await writeJSON(path.join(CODEX, "codes-holyfox.json"), { count: list.length, items: list })
-  okCount++
-  summary.push(`兑换码 holyfox ${list.length} 条`)
-} catch (err) {
-  failCount++
-  summary.push(`兑换码 holyfox 失败：${err.message}`)
-}
-
-// 同步 MaaPetit 手册数据（生物 / 作物 / 花卉 / 友邻 / 星海 / 料理）
-try {
-  const { syncMaapetit } = await import("./sync-maapetit.mjs")
-  const n = await syncMaapetit()
-  okCount++
-  summary.push(`MaaPetit ${n} 个文件更新`)
-} catch (err) {
-  failCount++
-  summary.push(`MaaPetit 同步失败：${err.message}`)
-}
-
-if (!DRY && okCount > 0) {
-  state.updatedAt = new Date().toISOString()
-  state.changed = changed
-  await fs.writeFile(STATE, JSON.stringify(state, null, 1), "utf8")
-}
-
-log(`完成：${changed} 项有更新`)
-console.log(summary.join(" | "))
-if (okCount === 0 && failCount > 0) {
-  process.exitCode = 1
+const isMain = process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+if (isMain) {
+  await runSyncData()
 }

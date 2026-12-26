@@ -284,7 +284,7 @@ petit-plugin/
 │   ├── mys/                 米游社账号与接口
 │   ├── site/                社区接口与数据整理
 │   └── render/              卡片、图标缓存与渲染
-├── data/codex/              图鉴数据
+├── data/codex/              图鉴内置快照（运行时同步写入 data/codex-sync/）
 ├── scripts/                 同步与安装脚本
 └── config/default.yaml      默认配置
 ```

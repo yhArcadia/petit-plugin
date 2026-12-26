@@ -44,7 +44,8 @@ const EXCLUDE_PREFIX = [
   "data/settings.json",
   "data/starcode.json",
   "data/bind.json",
-  "data/cdk-used.json"
+  "data/cdk-used.json",
+  "data/codex-sync"
 ]
 
 function copyDir(src, dst, rel = "") {

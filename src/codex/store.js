@@ -5,6 +5,7 @@ import { mpReady, mpRecipeList, mpRecipeToEntry } from "../maapetit/store.js"
 
 /**
  * 图鉴数据索引。本地只存文本，图标全部走云端直链。
+ * 采用分层读取：优先读运行时同步目录 data/codex-sync/，缺失或损坏时自动回退内置快照 data/codex/。
  *   catalog.json      物品（家具 / 服饰 / 发型等）
  *   creatures.json    生物
  *   recipes.json      菜谱
@@ -14,18 +15,46 @@ import { mpReady, mpRecipeList, mpRecipeToEntry } from "../maapetit/store.js"
  *   island-maps.json  星屿地图
  *   ref_starsea.json  星海参考
  */
-const DIR = path.join(pluginRoot, "data", "codex")
+export const CODEX_SEED_DIR = path.join(pluginRoot, "data", "codex")
+export const CODEX_SYNC_DIR = path.join(pluginRoot, "data", "codex-sync")
+
+let seedDir = CODEX_SEED_DIR
+let syncDir = CODEX_SYNC_DIR
 const cache = new Map()
+
+export function getCodexDirs() {
+  return { seed: seedDir, sync: syncDir }
+}
+
+export function setCodexDirs({ seed = CODEX_SEED_DIR, sync = CODEX_SYNC_DIR } = {}) {
+  seedDir = seed
+  syncDir = sync
+  reload()
+}
+
+export function readCodexJson(name, { sync = syncDir, seed = seedDir } = {}) {
+  const file = `${name}.json`
+  const syncPath = path.join(sync, file)
+  if (fs.existsSync(syncPath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(syncPath, "utf8"))
+      if (parsed && typeof parsed === "object") return parsed
+      globalThis.logger?.warn?.(`[星布谷地] 运行时图鉴数据 ${file} 内容无效，回退内置快照`)
+    } catch (err) {
+      globalThis.logger?.warn?.(`[星布谷地] 运行时图鉴数据 ${file} 读取失败，回退内置快照：${err.message}`)
+    }
+  }
+  try {
+    return JSON.parse(fs.readFileSync(path.join(seed, file), "utf8"))
+  } catch (err) {
+    globalThis.logger?.error?.(`[星布谷地] 图鉴数据 ${file} 读取失败：${err.message}`)
+    return null
+  }
+}
 
 function load(name) {
   if (cache.has(name)) return cache.get(name)
-  let data = null
-  try {
-    data = JSON.parse(fs.readFileSync(path.join(DIR, `${name}.json`), "utf8"))
-  } catch (err) {
-    globalThis.logger?.error?.(`[星布谷地] 图鉴数据 ${name}.json 读取失败：${err.message}`)
-    data = null
-  }
+  const data = readCodexJson(name, { sync: syncDir, seed: seedDir })
   cache.set(name, data)
   return data
 }
