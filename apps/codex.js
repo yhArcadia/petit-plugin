@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:16:15
+ * @LastEditTime: 2026-12-27 18:24:00
  * @FilePath: /petit-plugin/apps/codex.js
  * @Description: 
  * 
@@ -10,7 +10,7 @@
  */
 
 import { PlanetApp, rule } from "../src/app/base.js"
-import { codexDetail, codexList, codexText, codexCandidatesText } from "../src/render/codexCard.js"
+import { codexDetail, codexList, flowerColorList, codexText, codexCandidatesText } from "../src/render/codexCard.js"
 import { codeCard, codeText } from "../src/render/codeCard.js"
 import { extraFields } from "../src/maapetit/store.js"
 import { resolveCodexAlias } from "../src/codex/aliases.js"
@@ -18,7 +18,7 @@ import { QUALITY_LABEL } from "../src/codex/recipeQuery.js"
 import {
   lookupAny, lookupByType, lookupRecipes, lookupIsland, findIslandsBySpecialty,
   suggestAny, suggestByType, suggestRecipes, suggestIsland,
-  flowerCrossbreeds, listBy, allRecipes, neighbors, islandRegions, allCodes, codeInstructions
+  flowerCrossbreeds, flowerFamilies, listBy, allRecipes, neighbors, islandRegions, allCodes, codeInstructions
 } from "../src/codex/store.js"
 
 const CANDIDATE_LIMIT = 24
@@ -73,7 +73,7 @@ export class Codex extends PlanetApp {
         { reg: rule("星屿特产\\s+(.+)$"), fnc: "islandSpecialty" },
         { reg: rule("星屿列表$"), fnc: "islandList" },
         { reg: rule("星屿\\s+(.+)$"), fnc: "islandDetail" },
-        { reg: rule("(海洋生物|海岸生物|陆地生物|生物|花卉|友邻|邻居|菜谱|料理|食谱|家具|服饰|发型|作物|物品)列表(?:\\s*(\\d+))?$"), fnc: "listCodex" },
+        { reg: rule("(海洋生物|海岸生物|陆地生物|生物|花卉|花色|友邻|邻居|菜谱|料理|食谱|家具|服饰|发型|作物|物品)列表(?:\\s*(\\d+))?$"), fnc: "listCodex" },
         { reg: rule("花(?:卉)?\\s+(.+)$"), fnc: "flower" },
         { reg: rule("(?:菜谱|料理|食谱)\\s+(.+)$"), fnc: "recipe" },
         { reg: rule("(?:友邻|好感|邻居)\\s+(.+)$"), fnc: "neighbor" },
@@ -338,15 +338,50 @@ export class Codex extends PlanetApp {
   /** 各类整表 */
   async listCodex(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("(海洋生物|海岸生物|陆地生物|生物|花卉|友邻|邻居|菜谱|料理|食谱|家具|服饰|发型|作物|物品)列表(?:\\s*(\\d+))?$"))
+    const m = this.match(e, rule("(海洋生物|海岸生物|陆地生物|生物|花卉|花色|友邻|邻居|菜谱|料理|食谱|家具|服饰|发型|作物|物品)列表(?:\\s*(\\d+))?$"))
     const kind = m?.[1] || ""
     const page = Number(m?.[2] || 1)
+
+    if (kind === "花卉") {
+      const fams = flowerFamilies()
+      if (!fams.length) return this.sendEmpty(e, "花卉列表暂无数据", "数据还没导入完整。")
+      const totalFlowers = fams.reduce((n, f) => n + f.count, 0)
+      return this.sendCard(
+        e,
+        codexList({
+          title: "花卉列表",
+          subtitle: `共 ${fams.length} 个花系 · ${totalFlowers} 种花色`,
+          items: fams,
+          type: "flowerFamily",
+          pageSize: Math.max(24, fams.length),
+          pageCmd: false,
+          hint: "发「p花卉 <花系名>」看花色 · 发「p花色列表」看全部"
+        }),
+        {
+          tag: "list-flower-family",
+          text: `花卉共 ${fams.length} 个花系（${totalFlowers} 种花色）：${fams.map((f) => `${f.name}(${f.count})`).join("、")}\n发「p花卉 <花系名>」看花色，或发「p花色列表」看全部。`
+        }
+      )
+    }
+
+    if (kind === "花色") {
+      const fams = flowerFamilies()
+      if (!fams.length) return this.sendEmpty(e, "花色列表暂无数据", "数据还没导入完整。")
+      const totalFlowers = fams.reduce((n, f) => n + f.count, 0)
+      return this.sendCard(
+        e,
+        flowerColorList({ title: "花色列表", families: fams, page }),
+        {
+          tag: "list-flower-colors",
+          text: `花色列表共 ${fams.length} 个花系、${totalFlowers} 种花色。`
+        }
+      )
+    }
 
     const map = {
       海洋生物: { type: "creature", filter: "水生", title: "海洋生物列表" },
       海岸生物: { type: "creature", filter: "海岸", title: "海岸生物列表" },
       陆地生物: { type: "creature", filter: "陆地", title: "陆地生物列表" },
-      花卉: { type: "flower", title: "花卉列表" },
       友邻: { type: "neighbor", title: "友邻列表" },
       邻居: { type: "neighbor", title: "友邻列表" },
       菜谱: { type: "recipe", title: "菜谱列表" },

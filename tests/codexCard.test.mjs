@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:47:37
+ * @LastEditTime: 2026-12-27 18:24:47
  * @FilePath: /petit-plugin/tests/codexCard.test.mjs
  * @Description: 图鉴卡片渲染单元测试
  * 
@@ -15,11 +15,12 @@ import {
   findByType,
   lookupAny,
   flowerCrossbreeds,
+  flowerFamilies,
   listBy,
   allRecipes
 } from "../src/codex/store.js"
 import { extraFields, mpReady } from "../src/maapetit/store.js"
-import { codexDetail, codexList, codexText, codexCandidatesText } from "../src/render/codexCard.js"
+import { codexDetail, codexList, flowerColorList, codexText, codexCandidatesText } from "../src/render/codexCard.js"
 import { renderProfileCardHtml } from "../src/render/profileCard.js"
 import { pluginFooter } from "../src/render/footer.js"
 
@@ -62,6 +63,17 @@ test("codexList uses type-aware subtitles without placeholder dashes", () => {
   const flowerHtml = codexList({ title: "花卉列表", items: listBy("flower"), type: "flower" })
   assert.match(flowerHtml, /冰凌花/)
   assert.doesNotMatch(flowerHtml, /<div class="sub">—<\/div>/)
+
+  const fams = flowerFamilies()
+  assert.equal(fams.length, 14)
+  const famHtml = codexList({ title: "花卉列表", items: fams, type: "flowerFamily", pageSize: 24, pageCmd: false })
+  assert.match(famHtml, /7 种花色/)
+  assert.match(famHtml, /大花马齿苋/)
+  assert.match(famHtml, /class="qdots"/)
+
+  const colorHtml = flowerColorList({ title: "花色列表", families: fams, page: 1 })
+  assert.match(colorHtml, /class="fg-title">冰凌花<\/div>/)
+  assert.match(colorHtml, /发「p花色列表 2」翻页/)
 
   const neighborHtml = codexList({ title: "友邻列表", items: listBy("neighbor"), type: "neighbor" })
   assert.match(neighborHtml, /种植家/)

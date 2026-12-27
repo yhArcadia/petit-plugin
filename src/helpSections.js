@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:14:38
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:07:32
+ * @LastEditTime: 2026-12-27 18:24:09
  * @FilePath: /petit-plugin/src/helpSections.js
  * @Description: 帮助卡分类内容：只保留常用指令，冷门指令不占版面
  * 
@@ -30,7 +30,7 @@ export const HELP_SECTIONS = [
       { cmd: "p生物列表", desc: "海洋 / 海岸 / 陆地" },
       { cmd: "p家具列表", desc: "家具整表" },
       { cmd: "p服饰列表", desc: "服饰 / 发型" },
-      { cmd: "p花卉列表", desc: "花卉整表" },
+      { cmd: "p花卉列表", desc: "花系总览（p花色列表 看全部）" },
       { cmd: "p菜谱列表", desc: "菜谱整表" },
       { cmd: "p友邻列表", desc: "友邻整表" },
       { cmd: "p作物列表", desc: "作物整表" }

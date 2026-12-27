@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:17:06
+ * @LastEditTime: 2026-12-27 18:24:29
  * @FilePath: /petit-plugin/src/render/codexCard.js
  * @Description: 
  * 
@@ -20,6 +20,7 @@ const TYPE_META = {
   recipe: { label: "料理图鉴", short: "料理", icon: "🍲", scene: "codex" },
   neighbor: { label: "友邻档案", short: "友邻", icon: "🌱", scene: "forest" },
   flower: { label: "花卉图鉴", short: "花卉", icon: "🌸", scene: "forest" },
+  flowerFamily: { label: "花卉图鉴", short: "花系", icon: "🌸", scene: "forest" },
   crop: { label: "作物图鉴", short: "作物", icon: "🌾", scene: "forest" },
   mixed: { label: "图鉴检索", short: "图鉴", icon: "🔍", scene: "codex" }
 }
@@ -254,6 +255,46 @@ const LIST_CSS = `
   border-radius:50%;
   display:inline-block;
   box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);
+}
+.it .qdots{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  flex:none;
+}
+.fg-block{margin-bottom:22px}
+.fg-block:last-of-type{margin-bottom:8px}
+.fg-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  padding:12px 22px;
+  border-radius:var(--pp-r-md);
+  background:var(--pp-group-tan);
+  margin-bottom:14px;
+}
+.fg-title{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  font-size:30px;
+  font-weight:800;
+  color:var(--pp-ink-1);
+}
+.fg-title::before{
+  content:"";
+  width:8px;
+  height:26px;
+  border-radius:var(--pp-r-pill);
+  background:var(--pp-gold-amber);
+  flex:none;
+}
+.fg-meta{
+  font-size:21px;
+  font-weight:700;
+  color:var(--pp-ink-2);
+  font-variant-numeric:tabular-nums;
 }
 .it.has-formula{
   align-items:flex-start;
@@ -557,6 +598,9 @@ export function codexList({
     if (itemType === "crop") {
       const vc = it.variantCount || it.varieties?.length
       sub = vc ? `${vc} 个品种` : ""
+    } else if (itemType === "flowerFamily") {
+      const shortArea = String(it.area || "").replace(/^星海花种·/, "").replace(/^沐雪季·/, "")
+      sub = [`${it.count || it.items?.length || 0} 种花色`, shortArea].filter(Boolean).join(" · ")
     } else if (itemType === "flower") {
       sub = [it.family, Array.isArray(it.colors) ? it.colors.join("、") : it.color].filter(Boolean).join(" · ")
     } else if (itemType === "neighbor") {
@@ -569,7 +613,15 @@ export function codexList({
     if (type === "mixed") {
       sub = [itemMeta.short, sub].filter(Boolean).join(" · ")
     }
-    const dot = q ? `<span class="qdot" style="background:${q.color}"></span>` : ""
+    let dot = q ? `<span class="qdot" style="background:${q.color}"></span>` : ""
+    if (itemType === "flowerFamily" && Array.isArray(it.grades) && it.grades.length) {
+      const dots = it.grades
+        .map((g) => qualityInfo(g))
+        .filter(Boolean)
+        .map((qi) => `<span class="qdot" style="background:${qi.color}"></span>`)
+        .join("")
+      if (dots) dot = `<span class="qdots">${dots}</span>`
+    }
     const subHtml = dot || sub ? `<div class="sub">${dot}${esc(sub)}</div>` : ""
     const formulaHtml = showFormula && itemType === "recipe" ? formatRecipeFormulaHtml(it) : ""
     const itemCls = formulaHtml ? "it has-formula" : "it"
@@ -608,6 +660,91 @@ export function codexList({
     small: meta.label,
     side: sideText,
     scene: meta.scene,
+    body,
+    width: 1180,
+    extraCss: LIST_CSS
+  })
+}
+
+/** 按花系分组的花色全表（分页按花系切分，不跨页拆散同一花系） */
+export function flowerColorList({
+  title = "花色列表",
+  families = [],
+  page = 1,
+  pageSize = 24,
+  pageCmd = "p花色列表"
+} = {}) {
+  const totalCount = families.reduce((n, f) => n + (f.items?.length || 0), 0)
+  const pages = []
+  let cur = []
+  let count = 0
+  for (const fam of families) {
+    const len = fam.items?.length || 0
+    if (cur.length && count + len > pageSize) {
+      pages.push(cur)
+      cur = []
+      count = 0
+    }
+    cur.push(fam)
+    count += len
+  }
+  if (cur.length) pages.push(cur)
+
+  const totalPages = Math.max(1, pages.length)
+  const curPage = Math.min(Math.max(1, Math.floor(Number(page) || 1)), totalPages)
+  const slice = pages[curPage - 1] || []
+
+  const blocks = slice
+    .map((fam) => {
+      const shortArea = String(fam.area || "").replace(/^星海花种·/, "")
+      const meta = [`${fam.items.length} 种花色`, shortArea].filter(Boolean).join(" · ")
+      const rows = fam.items
+        .map((it) => {
+          const icon = safeImage(it.icon)
+          const q = qualityInfo(it.quality || it.grade)
+          const slotBg = q?.slot || "#e5e2d3"
+          const sub = Array.isArray(it.colors) ? it.colors.join("、") : it.color || ""
+          const dot = q ? `<span class="qdot" style="background:${q.color}"></span>` : ""
+          return `<div class="it">
+            <div class="ic-frame" style="--slot-bg:${slotBg}"><div class="ic">${icon ? `<img src="${icon}" alt="">` : "🌸"}</div></div>
+            <div class="bd"><div class="nm">${esc(it.name)}</div>${dot || sub ? `<div class="sub">${dot}${esc(sub)}</div>` : ""}</div>
+          </div>`
+        })
+        .join("")
+      return `<div class="fg-block">
+        <div class="fg-head">
+          <div class="fg-title">${esc(fam.name)}</div>
+          <div class="fg-meta">${esc(meta)}</div>
+        </div>
+        <div class="grid2">${rows}</div>
+      </div>`
+    })
+    .join("")
+
+  const footerHtml =
+    totalPages > 1
+      ? curPage < totalPages
+        ? `<span class="list-pager"><span>共 ${totalCount} 种花色</span><span>·</span><span class="cmd">发「${esc(pageCmd)} ${curPage + 1}」翻页</span></span>`
+        : `<span class="list-pager"><span>共 ${totalCount} 种花色</span><span>·</span><span class="cmd">已是最后一页 · 发「${esc(pageCmd)} 1」回首页</span></span>`
+      : `共 ${totalCount} 种花色`
+
+  const body = `
+  <div class="main">
+    <div class="page-head">
+      <div>
+        <h1 class="page-title">${esc(title)}</h1>
+        <p class="page-sub">共 ${families.length} 个花系 · ${totalCount} 种花色${totalPages > 1 ? ` · 第 ${curPage}/${totalPages} 页` : ""}</p>
+      </div>
+    </div>
+    ${blocks || `<div class="kcard"><div class="n">没有数据</div></div>`}
+    <div class="footnote">${footerHtml}</div>
+  </div>`
+
+  return shell({
+    title: "星布谷地",
+    small: "花卉图鉴",
+    side: totalPages > 1 ? `第 ${curPage}/${totalPages} 页` : `共 ${totalCount} 种`,
+    scene: "forest",
     body,
     width: 1180,
     extraCss: LIST_CSS

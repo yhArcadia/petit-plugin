@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:16:46
+ * @LastEditTime: 2026-12-27 18:24:19
  * @FilePath: /petit-plugin/src/codex/store.js
  * @Description: 
  * 
@@ -199,6 +199,44 @@ export function neighbors() {
 export function flowers() {
   const ours = load("flowers")?.flowers || []
   return mergeWithMaapetit(ours, mpFlowerList(), mpFlowerToEntry, "icon")
+}
+
+const GRADE_ORDER = { C: 0, B: 1, A: 2, S: 3, 白色: 0, 蓝色: 1, 紫色: 2, 金色: 3 }
+
+/** 按花系聚合花卉（用于 p花卉列表 总览与 p花色列表 分组展示） */
+export function flowerFamilies() {
+  const map = new Map()
+  for (const f of flowers()) {
+    const fam = String(f.family || "其他").trim()
+    if (!map.has(fam)) map.set(fam, [])
+    map.get(fam).push(f)
+  }
+  return [...map.entries()].map(([family, items]) => {
+    const gradeSet = new Set()
+    let area = ""
+    let icon = ""
+    let topGrade = ""
+    for (const it of items) {
+      const g = it.grade || it.quality || ""
+      if (g) {
+        gradeSet.add(g)
+        if (!topGrade || (GRADE_ORDER[g] ?? -1) > (GRADE_ORDER[topGrade] ?? -1)) topGrade = g
+      }
+      if (!area && it.area) area = it.area
+      if (!icon && it.icon) icon = it.icon
+    }
+    const grades = [...gradeSet].sort((a, b) => (GRADE_ORDER[a] ?? 9) - (GRADE_ORDER[b] ?? 9))
+    return {
+      name: family,
+      family,
+      count: items.length,
+      grades,
+      area,
+      icon,
+      quality: topGrade,
+      items
+    }
+  })
 }
 export function crossbreed() {
   return load("flowers")?.crossbreed || []
