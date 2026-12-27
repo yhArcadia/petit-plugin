@@ -2,15 +2,16 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 23:56:34
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 00:17:25
+ * @LastEditTime: 2026-12-27 15:33:34
  * @FilePath: /petit-plugin/src/mys/target.js
  * @Description: 解析查询目标（支持 @群友 / QQ / 游戏 UID / 星空码 / 本人）
  * 
  * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
  */
+
 import { mentionedUserId } from "../utils/message.js"
 import { isValidStarCode, findStarCodeOwner } from "../site/starcode.js"
-import { boundRecord, resolveHygAccount, findBoundByUid, findAccountByUid } from "./context.js"
+import { boundRecord, resolveHygAccount, findBoundByUid, findAccountByUid, getUidIndexRecord } from "./context.js"
 
 /**
  * 解析查询目标（支持 @群友 / QQ / 游戏 UID / 星空码 / 本人）
@@ -51,6 +52,7 @@ export function parseQueryTarget(e, rawArg = "") {
 export function resolveTargetSelfIdentity(target, selfQQ, deps = {}) {
   if (!target || target.isSelf) return { isSelf: true, ownerQQ: selfQQ }
   const getBound = deps.boundRecord || boundRecord
+  const getUidRec = deps.getUidIndexRecord || getUidIndexRecord
   const getOwner = deps.findStarCodeOwner || findStarCodeOwner
 
   if (target.kind === "number") {
@@ -58,7 +60,11 @@ export function resolveTargetSelfIdentity(target, selfQQ, deps = {}) {
     if (selfRec?.uid && String(selfRec.uid) === target.value) {
       return { isSelf: true, ownerQQ: selfQQ }
     }
-    return { isSelf: false, ownerQQ: "" }
+    const idxRec = getUidRec(target.value)
+    if (idxRec?.qq && String(idxRec.qq) === String(selfQQ)) {
+      return { isSelf: true, ownerQQ: String(idxRec.qq) }
+    }
+    return { isSelf: false, ownerQQ: idxRec?.qq ? String(idxRec.qq) : "" }
   }
 
   if (target.kind === "starcode") {
@@ -108,9 +114,10 @@ export async function resolveTargetAccount(target, { selfQQ, conf, deps = {} } =
     // 2) 其次尝试按 QQ 从本机 Yunzai 账号解析
     const asQQ = await resolveAcc(target.value)
     if (asQQ) return { account: asQQ, ownerQQ: target.value, starCode: "" }
-    // 3) 再按游戏 UID 解析（先查本地 bind.json，再查本机 cookie 库）
+    // 3) 再按游戏 UID 从本地已知索引解析（bind.json -> data/uid-index.json，零全库盲扫）
     const asUid = (await byBoundUid(target.value)) || (await byAnyUid(conf, target.value))
-    return { account: asUid, ownerQQ: "", starCode: "" }
+    const idxOwner = (deps.getUidIndexRecord || getUidIndexRecord)(target.value)?.qq || ""
+    return { account: asUid, ownerQQ: idxOwner, starCode: "" }
   }
 
   return { account: null, ownerQQ: "", starCode: "" }

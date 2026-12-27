@@ -1,13 +1,14 @@
 /*
- * @Author: wa154  https://github.com/wq154
+ * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-25 17:25:15
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 00:13:28
+ * @LastEditTime: 2026-12-27 15:31:50
  * @FilePath: /petit-plugin/apps/mys.js
  * @Description: 
  * 
  * Copyright (c) 2026 by wq154, All Rights Reserved. 
  */
+
 import fs from "node:fs"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -173,7 +174,9 @@ export class Mys extends PlanetApp {
               "发 p绑定ck <Cookie> 绑定后就能查星球名片和签到。",
               "（也可以先在本机绑定过 Cookie 的号里自动找）"
             ].join("\n")
-          : "对方尚未在本机绑定米游社账号，无法查询其星球名片。",
+          : target.kind === "number"
+            ? "未在本机找到该账号（如按 UID 查询，请先让对方发一次 p名片，或直接 @群友）。"
+            : "对方尚未在本机绑定米游社账号，无法查询其星球名片。",
         false,
         { at: false }
       )

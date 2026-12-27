@@ -1,3 +1,13 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 15:32:18
+ * @FilePath: /petit-plugin/src/mys/account.js
+ * @Description: 处理米游社账号相关操作
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
 import fs from "node:fs"
 import { createRequire } from "node:module"
 import path from "node:path"
@@ -172,6 +182,29 @@ export function cookiesForUser(qq) {
     return out
   } catch {
     return []
+  } finally {
+    try {
+      db?.close()
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/** 按 ltuid 精确取单条米游社 cookie（纯本地 SQLite 单行查询，不做全库扫描） */
+export function cookieByLtuid(ltuid) {
+  const lt = String(ltuid || "").trim()
+  if (!lt) return ""
+  const dbFile = path.join(process.cwd(), "data", "db", "data.db")
+  if (!fs.existsSync(dbFile)) return ""
+  let db
+  try {
+    const { DatabaseSync } = require_node_sqlite()
+    db = new DatabaseSync(dbFile, { readOnly: true })
+    const row = db.prepare("select ck from MysUsers where ltuid = ?").get(Number(lt) || lt)
+    return row?.ck ? String(row.ck) : ""
+  } catch {
+    return ""
   } finally {
     try {
       db?.close()

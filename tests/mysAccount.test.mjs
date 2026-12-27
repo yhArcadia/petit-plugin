@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-25 17:25:15
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 00:19:56
+ * @LastEditTime: 2026-12-27 15:33:41
  * @FilePath: /petit-plugin/tests/mysAccount.test.mjs
  * @Description: 测试mys账号相关函数
  * 
@@ -12,9 +12,17 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { rolesByCookie } from "../src/mys/account.js"
+import {
+  setUidIndexFile,
+  recordUidIndex,
+  getUidIndexRecord,
+  removeUidIndexByQQ,
+  findAccountByUid
+} from "../src/mys/context.js"
 import { bizOfRegion, deviceIdOf, fetchPlanetAll } from "../src/mys/hygApi.js"
 import { fetchMarketHomeForAccount, clearTokenCache } from "../src/mys/marketApi.js"
 import { parseQueryTarget, resolveTargetSelfIdentity, resolveTargetAccount } from "../src/mys/target.js"
@@ -251,4 +259,96 @@ test("shop rules route p商店/p我的商店 to myShop and p社区商店 to comm
   assert.equal(route("p TA的商店"), "myShop")
   assert.equal(route("#星布TA的商店"), "myShop")
   assert.equal(route("p查看商店 VVD7MADJ"), "myShop")
+})
+
+test("lazy UID index resolves known UIDs locally and rejects unknown UIDs with zero network calls", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "petit-uid-index-"))
+  const indexFile = path.join(dir, "uid-index.json")
+  setUidIndexFile(indexFile)
+  try {
+    recordUidIndex({
+      uid: "10086001",
+      qq: "20001",
+      ltuid: "55001",
+      region: "prod_gf_cn",
+      nickname: "星友甲"
+    })
+
+    // 确认落盘仅含元数据，不含 Cookie 且不残留 .tmp
+    const rawText = fs.readFileSync(indexFile, "utf8")
+    assert.doesNotMatch(rawText, /ltoken|cookie_token|stoken/)
+    assert.equal(fs.readdirSync(dir).some((f) => f.endsWith(".tmp")), false)
+    assert.equal(getUidIndexRecord("10086001")?.qq, "20001")
+
+    // resolveTargetSelfIdentity 能通过懒索引识别本人 UID
+    const selfHit = resolveTargetSelfIdentity(
+      { kind: "number", value: "10086001", isSelf: false },
+      "20001",
+      { boundRecord: () => null }
+    )
+    assert.equal(selfHit.isSelf, true)
+
+    await withFetch(
+      async () => {
+        throw new Error("findAccountByUid must never make network requests")
+      },
+      async () => {
+        // 1) 已知 UID 通过用户自身 Cookie 精确命中，零网络请求
+        const acc = await findAccountByUid(
+          {},
+          "10086001",
+          {
+            findBoundByUid: () => null,
+            cookiesForUser: (qq) =>
+              qq === "20001"
+                ? [
+                    { ltuid: "55000", ck: "ltuid=55000; ltoken=other" },
+                    { ltuid: "55001", ck: "ltuid=55001; ltoken=mine" }
+                  ]
+                : [],
+            cookieByLtuid: () => ""
+          }
+        )
+        assert.equal(acc?.uid, "10086001")
+        assert.equal(acc?.ltuid, "55001")
+        assert.equal(acc?.ck, "ltuid=55001; ltoken=mine")
+        assert.equal(acc?.nickname, "星友甲")
+
+        // 2) 若 QQ 下未找到则按 ltuid 单行精确回退
+        const accByLtuid = await findAccountByUid(
+          {},
+          "10086001",
+          {
+            findBoundByUid: () => null,
+            cookiesForUser: () => [],
+            cookieByLtuid: (lt) => (lt === "55001" ? "ltuid=55001; ltoken=direct" : "")
+          }
+        )
+        assert.equal(accByLtuid?.ck, "ltuid=55001; ltoken=direct")
+
+        // 3) 未知 UID 直接返回 null，绝不发起全库 Cookie 盲扫
+        const miss = await findAccountByUid(
+          {},
+          "999999999",
+          {
+            findBoundByUid: () => null,
+            cookiesForUser: () => [],
+            cookieByLtuid: () => ""
+          }
+        )
+        assert.equal(miss, null)
+      }
+    )
+
+    // 按 QQ 清理索引
+    assert.equal(removeUidIndexByQQ("20001"), 1)
+    assert.equal(getUidIndexRecord("10086001"), null)
+
+    // 架构护栏：context.js 不再引入或调用 localCookies 盲扫
+    const ctxSrc = fs.readFileSync(path.join(ROOT, "src/mys/context.js"), "utf8")
+    assert.doesNotMatch(ctxSrc, /localCookies/)
+  } finally {
+    setUidIndexFile()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

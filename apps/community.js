@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 15:22:51
+ * @LastEditTime: 2026-12-27 15:31:36
  * @FilePath: /petit-plugin/apps/community.js
  * @Description: 
  * 
@@ -357,7 +357,9 @@ export class Community extends PlanetApp {
     return e.reply(
       target.kind === "starcode"
         ? `未在本机找到星空码 ${target.value} 对应的已绑定米游社账号。`
-        : "对方尚未在本机绑定米游社账号，无法读取其官方市集。",
+        : target.kind === "number"
+          ? "未在本机找到该账号（如按 UID 查询，请先让对方发一次 p商店 / p名片，或直接 @群友）。"
+          : "对方尚未在本机绑定米游社账号，无法读取其官方市集。",
       false,
       { at: false }
     )
