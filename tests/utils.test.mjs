@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 23:03:08
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:20:44
+ * @LastEditTime: 2026-12-28 01:05:02
  * @FilePath: /petit-plugin/tests/utils.test.mjs
  * @Description: 
  * 
@@ -471,4 +471,42 @@ test("permission policy handles 4 tiers, legacy booleans, and self bypass", () =
   assert.match(othersDeniedMessage("off", "查看他人商店"), /query\.others/)
   assert.match(othersDeniedMessage("master", "查看他人商店"), /Bot 主人/)
   assert.match(othersDeniedMessage("admin", "查看他人商店"), /管理员/)
+})
+
+test("guoba.support.js exposes valid V3 schemas and transforms both flat and nested config payloads", async () => {
+  const os = await import("node:os")
+  const { supportGuoba, getConfigData, buildConfigFromGuoba } = await import("../guoba.support.js")
+  const { saveConfig } = await import("../src/config/config.js")
+
+  const guoba = supportGuoba()
+  assert.equal(guoba.pluginInfo.name, "petit-plugin")
+  assert.equal(guoba.pluginInfo.isV3, true)
+  assert.ok(Array.isArray(guoba.configInfo.schemas) && guoba.configInfo.schemas.length >= 15)
+
+  const cur = getConfigData()
+  assert.equal(typeof cur.enabled, "boolean")
+  assert.ok(["all", "admin", "master", "off"].includes(cur.query.others))
+
+  const next = buildConfigFromGuoba({
+    "render.scale": 1.5,
+    "query.others": "admin",
+    "reminder.enabled": false,
+    "sync.githubProxy": "https://ghproxy.net/"
+  })
+  assert.equal(next.render.scale, 1.5)
+  assert.equal(next.query.others, "admin")
+  assert.equal(next.reminder.enabled, false)
+  assert.equal(next.sync.githubProxy, "https://ghproxy.net/")
+
+  // saveConfig 写入临时文件不污染真实 config.yaml
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "petit-guoba-"))
+  try {
+    const tmpFile = path.join(tmpDir, "config.yaml")
+    const saved = saveConfig(next, tmpFile)
+    assert.equal(saved.query.others, "admin")
+    assert.equal(fs.existsSync(tmpFile), true)
+    assert.match(fs.readFileSync(tmpFile, "utf8"), /others:\s*admin/)
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
 })

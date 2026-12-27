@@ -1,3 +1,14 @@
+/*
+ * @Author: wq154 https://github.com/wq154
+ * @Date: 2026-12-21 19:13:50
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-28 01:04:48
+ * @FilePath: /petit-plugin/src/config/config.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import fs from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -56,4 +67,16 @@ export const getCfg = () => cfg
 export function reloadConfig() {
   cfg = loadConfig()
   return cfg
+}
+
+/** 将配置对象原子写入 config/config.yaml 并联动 reloadConfig() */
+export function saveConfig(next, filePath = USER_FILE) {
+  const defaults = readYaml(DEFAULT_FILE)
+  const merged = merge(defaults, next || {})
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`
+  fs.writeFileSync(tmp, YAML.stringify(merged), "utf8")
+  fs.renameSync(tmp, filePath)
+  if (filePath === USER_FILE) reloadConfig()
+  return merged
 }
