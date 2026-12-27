@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:46:27
+ * @LastEditTime: 2026-12-27 17:56:59
  * @FilePath: /petit-plugin/src/codex/store.js
  * @Description: 
  * 
@@ -40,6 +40,7 @@ import {
 import { log } from "../utils/logger.js"
 import { normalizeCodexKey as norm, resolveCodexAlias } from "./aliases.js"
 import { buildRecipeContext, queryRecipes } from "./recipeQuery.js"
+import { suggestCodexNames } from "./suggest.js"
 export const CODEX_SEED_DIR = path.join(pluginRoot, "resources", "codex")
 export const CODEX_SYNC_DIR = path.join(pluginRoot, "data", "codex-sync")
 
@@ -450,6 +451,40 @@ export function findByType(type, query, { categories } = {}) {
       ? indexOf(catalogItems().filter((c) => categories.includes(c.category)))
       : getIndex(type)
   return matchInGroups([[type, map]], q)
+}
+
+/** 按指定类型给出错别字「你可能想找」建议（仅在未命中时调用） */
+export function suggestByType(type, query, { categories, limit = 5 } = {}) {
+  const list = listForType(type, { categories })
+  return suggestCodexNames(query, list.map((it) => it.name), { limit })
+}
+
+/** 跨图鉴给出错别字「你可能想找」建议（专门图鉴优先于通用 catalog） */
+export function suggestAny(query, { limit = 5 } = {}) {
+  const candidates = [
+    ...creatures().map((x) => ({ name: x.name, priority: 0 })),
+    ...allRecipes().map((x) => ({ name: x.name, priority: 0 })),
+    ...flowers().map((x) => ({ name: x.name, priority: 0 })),
+    ...crops().map((x) => ({ name: x.name, priority: 0 })),
+    ...neighbors().map((x) => ({ name: x.name, priority: 0 })),
+    ...catalogItems().map((x) => ({ name: x.name, priority: 1 }))
+  ]
+  return suggestCodexNames(query, candidates, { limit })
+}
+
+/** 菜谱未命中时的错别字建议（覆盖菜名与常见食材名） */
+export function suggestRecipes(query, { limit = 5 } = {}) {
+  const candidates = [
+    ...allRecipes().map((x) => ({ name: x.name, priority: 0 })),
+    ...crops().map((x) => ({ name: x.name, priority: 1 }))
+  ]
+  return suggestCodexNames(query, candidates, { limit })
+}
+
+/** 星屿未命中时的错别字建议 */
+export function suggestIsland(query, { limit = 5 } = {}) {
+  const names = islandRegions().flatMap((r) => (r.islands || []).map((i) => i.name))
+  return suggestCodexNames(query, names, { limit })
 }
 
 /** 按名称在多个图鉴里找（专门图鉴优先于通用 catalog） */

@@ -1,11 +1,22 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-21 19:13:50
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 18:00:26
+ * @FilePath: /petit-plugin/src/render/cards.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import { shell, esc } from "./theme.js"
 
 /** 空结果卡 */
 export function emptyCard({ title = "没有找到", message = "", suggestions = [] } = {}) {
   const sug = suggestions.length
-    ? `<div class="chips" style="justify-content:center;margin-top:26px">${suggestions
+    ? `<div style="margin-top:28px"><div style="font-size:23px;font-weight:700;color:var(--pp-ink-3);margin-bottom:14px">你可能想找</div><div class="chips" style="justify-content:center;margin-top:0">${suggestions
         .map((s) => `<span class="chip green">${esc(s)}</span>`)
-        .join("")}</div>`
+        .join("")}</div></div>`
     : ""
 
   const body = `

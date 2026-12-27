@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-21 22:12:13
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:47:26
+ * @LastEditTime: 2026-12-27 18:00:42
  * @FilePath: /petit-plugin/tests/codex.test.mjs
  * @Description: 图鉴数据索引单元测试
  * 
@@ -23,6 +23,10 @@ import {
   lookupByType,
   lookupRecipes,
   lookupIsland,
+  suggestAny,
+  suggestByType,
+  suggestRecipes,
+  suggestIsland,
   listBy,
   crops,
   creatures,
@@ -35,6 +39,8 @@ import {
   reload
 } from "../src/codex/store.js"
 import { CODEX_ALIASES, normalizeCodexKey, resolveCodexAlias } from "../src/codex/aliases.js"
+import { hasPinyinSupport, suggestCodexNames } from "../src/codex/suggest.js"
+import { emptyCard } from "../src/render/cards.js"
 import { Codex } from "../apps/codex.js"
 import { Community } from "../apps/community.js"
 import { mpReady, extraFields, getMaapetitDir, setMaapetitDir } from "../src/maapetit/store.js"
@@ -311,6 +317,33 @@ test("lookupRecipes supports bidirectional ingredient taxonomy, crop varieties, 
   assert.equal(sameQ?.mode, "multiple")
   assert.equal(sameQ.quality, "purple")
   assert.equal(sameQ.ingredient, "小麦")
+})
+
+test("typo suggestions use zero-dependency pinyin + edit distance without noisy false positives", () => {
+  assert.equal(hasPinyinSupport(), true)
+
+  // 同音/近音错别字
+  assert.equal(suggestRecipes("烈火罗罗")[0], "烈火萝萝")
+  assert.equal(suggestAny("烈火罗罗")[0], "烈火萝萝")
+  assert.equal(suggestByType("flower", "奶桃冰林花")[0], "奶桃冰凌花")
+  assert.equal(suggestByType("neighbor", "棉多丽")[0], "绵朵莉")
+  assert.equal(suggestByType("crop", "卷新菜")[0], "卷心菜")
+  assert.equal(suggestByType("creature", "草于")[0], "草鱼")
+  assert.equal(suggestIsland("回矿之屿")[0], "灰矿之屿")
+
+  // 相邻换位错别字（无拼音回退也应命中）
+  const transposed = suggestCodexNames("梦幻海岸鱼虾筵", ["梦幻海岸虾鱼筵", "炒鲜蔬"], { forceNoPinyin: true })
+  assert.deepEqual(transposed, ["梦幻海岸虾鱼筵"])
+
+  // 无关乱码/单字不应产生误建议
+  assert.deepEqual(suggestAny("外星飞船"), [])
+  assert.deepEqual(suggestAny("不存在的东西"), [])
+  assert.deepEqual(suggestAny("囧"), [])
+
+  // emptyCard 正确渲染「你可能想找」建议胶囊
+  const html = emptyCard({ title: "没有找到「烈火罗罗」", suggestions: ["烈火萝萝"] })
+  assert.match(html, /你可能想找/)
+  assert.match(html, /烈火萝萝/)
 })
 
 test("lookupIsland resolves region aliases and returns multiple candidates on ambiguous query", () => {

@@ -2,12 +2,13 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:41:00
+ * @LastEditTime: 2026-12-27 17:56:39
  * @FilePath: /petit-plugin/apps/codex.js
  * @Description: 
  * 
  * Copyright (c) 2026 by wq154, All Rights Reserved. 
  */
+
 import { PlanetApp, rule } from "../src/app/base.js"
 import { codexDetail, codexList, codexText, codexCandidatesText } from "../src/render/codexCard.js"
 import { codeCard, codeText } from "../src/render/codeCard.js"
@@ -16,6 +17,7 @@ import { resolveCodexAlias } from "../src/codex/aliases.js"
 import { QUALITY_LABEL } from "../src/codex/recipeQuery.js"
 import {
   lookupAny, lookupByType, lookupRecipes, lookupIsland, findIslandsBySpecialty,
+  suggestAny, suggestByType, suggestRecipes, suggestIsland,
   flowerCrossbreeds, listBy, allRecipes, neighbors, islandRegions, allCodes, codeInstructions
 } from "../src/codex/store.js"
 
@@ -99,9 +101,10 @@ export class Codex extends PlanetApp {
   }
 
   /** 统一分发单条详情 vs 多候选列表卡 */
-  async sendLookup(e, res, { cmdPrefix, label, notFoundTitle, notFoundHint }) {
+  async sendLookup(e, res, { cmdPrefix, label, notFoundTitle, notFoundHint, getSuggestions }) {
     if (!res) {
-      return this.sendEmpty(e, notFoundTitle, notFoundHint)
+      const suggestions = typeof getSuggestions === "function" ? getSuggestions() : []
+      return this.sendEmpty(e, notFoundTitle, notFoundHint, suggestions)
     }
     if (res.mode !== "multiple") {
       const extra = extraFor(res.type, res.entry)
@@ -148,7 +151,8 @@ export class Codex extends PlanetApp {
       cmdPrefix: "p图鉴",
       label: "图鉴匹配",
       notFoundTitle: `没有找到「${q}」`,
-      notFoundHint: "换个名字试试，或者发 p家具列表 / p生物列表 浏览全部。"
+      notFoundHint: "换个名字试试，或者发 p家具列表 / p生物列表 浏览全部。",
+      getSuggestions: () => suggestAny(q)
     })
   }
 
@@ -160,7 +164,8 @@ export class Codex extends PlanetApp {
       cmdPrefix: "p物品",
       label: "物品匹配",
       notFoundTitle: `没有找到物品「${q}」`,
-      notFoundHint: "试试 p物品列表 / p家具列表 浏览全部。"
+      notFoundHint: "试试 p物品列表 / p家具列表 浏览全部。",
+      getSuggestions: () => suggestByType("catalog", q)
     })
   }
 
@@ -172,7 +177,8 @@ export class Codex extends PlanetApp {
       cmdPrefix: "p家具",
       label: "家具匹配",
       notFoundTitle: `没有找到家具「${q}」`,
-      notFoundHint: "试试 p家具列表 看全部家具。"
+      notFoundHint: "试试 p家具列表 看全部家具。",
+      getSuggestions: () => suggestByType("catalog", q, { categories: ["家具"] })
     })
   }
 
@@ -184,7 +190,8 @@ export class Codex extends PlanetApp {
       cmdPrefix: "p生物",
       label: "生物匹配",
       notFoundTitle: `没有找到生物「${q}」`,
-      notFoundHint: "试试 p生物列表 / p海洋生物列表 看全部生物。"
+      notFoundHint: "试试 p生物列表 / p海洋生物列表 看全部生物。",
+      getSuggestions: () => suggestByType("creature", q)
     })
   }
 
@@ -199,7 +206,8 @@ export class Codex extends PlanetApp {
       cmdPrefix: `p${kind}`,
       label: `${kind}匹配`,
       notFoundTitle: `没有找到${kind}「${q}」`,
-      notFoundHint: "试试 p服饰列表 / p发型列表 看全部。"
+      notFoundHint: "试试 p服饰列表 / p发型列表 看全部。",
+      getSuggestions: () => suggestByType("catalog", q, { categories })
     })
   }
 
@@ -210,7 +218,8 @@ export class Codex extends PlanetApp {
       cmdPrefix: "p作物",
       label: "作物匹配",
       notFoundTitle: `没有找到作物「${q}」`,
-      notFoundHint: "试试 p作物列表 看全部作物。"
+      notFoundHint: "试试 p作物列表 看全部作物。",
+      getSuggestions: () => suggestByType("crop", q)
     })
   }
 
@@ -221,7 +230,8 @@ export class Codex extends PlanetApp {
       cmdPrefix: "p花卉",
       label: "花卉匹配",
       notFoundTitle: `没有找到花卉「${q}」`,
-      notFoundHint: "试试 p花卉列表 看全部花种。"
+      notFoundHint: "试试 p花卉列表 看全部花种。",
+      getSuggestions: () => suggestByType("flower", q)
     })
   }
 
@@ -233,7 +243,8 @@ export class Codex extends PlanetApp {
       return this.sendEmpty(
         e,
         `没有找到「${q}」相关的菜谱`,
-        "支持菜名、食材/分类（如 番茄 / 草鱼 / 蔬菜类）与品质组合（如 p菜谱 金 草莓、p菜谱 紫·小麦、p菜谱 金色材料）。"
+        "支持菜名、食材/分类（如 番茄 / 草鱼 / 蔬菜类）与品质组合（如 p菜谱 金 草莓、p菜谱 紫·小麦、p菜谱 金色材料）。",
+        suggestRecipes(q)
       )
     }
     if (res.mode === "conflict") {
@@ -309,7 +320,8 @@ export class Codex extends PlanetApp {
       cmdPrefix: "p友邻",
       label: "友邻匹配",
       notFoundTitle: `没有找到友邻「${q}」`,
-      notFoundHint: "试试 p友邻列表 看全部友邻。"
+      notFoundHint: "试试 p友邻列表 看全部友邻。",
+      getSuggestions: () => suggestByType("neighbor", q)
     })
   }
 
@@ -395,7 +407,7 @@ export class Codex extends PlanetApp {
     if (!this.enabled) return false
     const q = (this.match(e, rule("星屿\\s+(.+)$"))?.[1] || "").trim()
     const hit = lookupIsland(q)
-    if (!hit) return this.sendEmpty(e, `没有找到星屿「${q}」`, "发 p星屿列表 看全部星屿。")
+    if (!hit) return this.sendEmpty(e, `没有找到星屿「${q}」`, "发 p星屿列表 看全部星屿。", suggestIsland(q))
     if (hit.mode === "multiple") {
       return e.reply(
         [
