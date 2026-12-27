@@ -1,13 +1,25 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-26 01:23:27
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 16:37:15
+ * @FilePath: /petit-plugin/tests/codexCard.test.mjs
+ * @Description: 图鉴卡片渲染单元测试
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
+
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
   findByType,
+  lookupAny,
   flowerCrossbreeds,
   listBy,
   allRecipes
 } from "../src/codex/store.js"
 import { extraFields, mpReady } from "../src/maapetit/store.js"
-import { codexDetail, codexList, codexText } from "../src/render/codexCard.js"
+import { codexDetail, codexList, codexText, codexCandidatesText } from "../src/render/codexCard.js"
 import { renderProfileCardHtml } from "../src/render/profileCard.js"
 import { pluginFooter } from "../src/render/footer.js"
 
@@ -141,4 +153,34 @@ test("all rendered cards include unified plugin footer", () => {
   assert.ok(listHtml.includes(escapedFooter))
   const profileHtml = renderProfileCardHtml({ playerName: "测试玩家", uid: "12345" })
   assert.ok(profileHtml.includes(escapedFooter))
+})
+
+test("codexList renders mixed candidate cards with type prefixes, hint pill, and text fallback", () => {
+  const res = lookupAny("冰凌花")
+  assert.equal(res?.mode, "multiple")
+  const items = res.matches.map((m) => ({ ...m.entry, _codexType: m.type }))
+  const html = codexList({
+    title: "图鉴匹配「冰凌花」",
+    subtitle: `共匹配 ${res.total} 条`,
+    items,
+    type: "mixed",
+    pageSize: Math.max(24, items.length),
+    pageCmd: false,
+    hint: "发「p图鉴 <完整名称>」查看详情",
+    total: res.total
+  })
+  assert.match(html, /图鉴检索/)
+  assert.match(html, /花卉 · 冰凌花/)
+  assert.match(html, /发「p图鉴 &lt;完整名称&gt;」查看详情/)
+  assert.doesNotMatch(html, /翻页/)
+
+  const text = codexCandidatesText({
+    title: "图鉴匹配「冰凌花」",
+    items,
+    type: "mixed",
+    total: res.total,
+    cmdPrefix: "p图鉴"
+  })
+  assert.match(text, /\[花卉\] 白冰凌花/)
+  assert.match(text, /发送「p图鉴 <完整名称>」查看详情/)
 })

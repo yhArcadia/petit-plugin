@@ -2,12 +2,13 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-21 22:12:13
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-21 22:17:59
+ * @LastEditTime: 2026-12-27 16:36:50
  * @FilePath: /petit-plugin/tests/codex.test.mjs
- * @Description: 
+ * @Description: 图鉴数据索引单元测试
  * 
  * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
  */
+
 import test from "node:test"
 import assert from "node:assert/strict"
 import {
@@ -15,12 +16,23 @@ import {
   findByType,
   findIsland,
   findIslandsBySpecialty,
+  lookupAny,
+  lookupByType,
+  lookupRecipes,
+  lookupIsland,
   listBy,
   crops,
+  creatures,
+  flowers,
+  neighbors,
+  islandRegions,
   recipes,
   allRecipes,
   catalogItems
 } from "../src/codex/store.js"
+import { CODEX_ALIASES, normalizeCodexKey, resolveCodexAlias } from "../src/codex/aliases.js"
+import { Codex } from "../apps/codex.js"
+import { Community } from "../apps/community.js"
 import { mpReady } from "../src/maapetit/store.js"
 
 test("findAny prefers specialized creature entry over catalog entry", () => {
@@ -106,4 +118,149 @@ test("findIslandsBySpecialty searches specialty, trees, and flowers", () => {
 
   const bySpecialty = findIslandsBySpecialty("流金石")
   assert.ok(bySpecialty.some((i) => i.name === "灰矿之屿"))
+})
+
+test("colloquial aliases resolve cleanly and never shadow real codex entry names", () => {
+  assert.deepEqual(resolveCodexAlias("西红柿"), { raw: "西红柿", canonical: "番茄", aliased: true })
+  assert.deepEqual(resolveCodexAlias("果果"), { raw: "果果", canonical: "云果", aliased: true })
+  assert.deepEqual(resolveCodexAlias("H83"), { raw: "H83", canonical: "禾夏H83区", aliased: true })
+  assert.deepEqual(resolveCodexAlias("番茄"), { raw: "番茄", canonical: "番茄", aliased: false })
+
+  const realNames = new Set([
+    ...crops().map((x) => normalizeCodexKey(x.name)),
+    ...creatures().map((x) => normalizeCodexKey(x.name)),
+    ...flowers().map((x) => normalizeCodexKey(x.name)),
+    ...neighbors().map((x) => normalizeCodexKey(x.name)),
+    ...allRecipes().map((x) => normalizeCodexKey(x.name)),
+    ...islandRegions().flatMap((r) => (r.islands || []).map((i) => normalizeCodexKey(i.name)))
+  ])
+  for (const alias of Object.keys(CODEX_ALIASES)) {
+    assert.equal(realNames.has(normalizeCodexKey(alias)), false, `别名「${alias}」不应与真实条目重名`)
+  }
+})
+
+test("lookupByType distinguishes exact, unique fuzzy, and multi-candidate matches with aliases", () => {
+  const exact = lookupByType("crop", "西红柿")
+  assert.equal(exact?.mode, "exact")
+  assert.equal(exact.entry.name, "番茄")
+  assert.equal(exact.aliased, true)
+
+  const neighbor = lookupByType("neighbor", "果果")
+  assert.equal(neighbor?.mode, "exact")
+  assert.equal(neighbor.entry.name, "云果")
+
+  const fish = lookupByType("creature", "鲩鱼")
+  assert.equal(fish?.mode, "exact")
+  assert.equal(fish.entry.name, "草鱼")
+
+  const uniqueFuzzy = lookupByType("flower", "奶桃冰凌")
+  assert.equal(uniqueFuzzy?.mode, "fuzzy")
+  assert.equal(uniqueFuzzy.entry.name, "奶桃冰凌花")
+
+  const multiFlowers = lookupByType("flower", "冰凌花")
+  assert.equal(multiFlowers?.mode, "multiple")
+  assert.equal(multiFlowers.total, 7)
+  assert.equal(multiFlowers.matches.length, 7)
+
+  const aliasedMulti = lookupByType("flower", "牵牛花")
+  assert.equal(aliasedMulti?.mode, "multiple")
+  assert.equal(aliasedMulti.canonical, "矮牵牛")
+  assert.equal(aliasedMulti.aliased, true)
+  assert.ok(aliasedMulti.total >= 6)
+
+  const capped = lookupByType("creature", "虾", { limit: 24 })
+  assert.equal(capped?.mode, "multiple")
+  assert.ok(capped.total > 24)
+  assert.equal(capped.matches.length, 24)
+})
+
+test("lookupAny preserves specialized priority and deduplicates cross-codex candidates", () => {
+  const exact = lookupAny("草鱼")
+  assert.equal(exact?.mode, "exact")
+  assert.equal(exact.type, "creature")
+
+  const aliased = lookupAny("西红柿")
+  assert.equal(aliased?.mode, "exact")
+  assert.equal(aliased.type, "crop")
+  assert.equal(aliased.entry.name, "番茄")
+
+  const mixed = lookupAny("冰凌花")
+  assert.equal(mixed?.mode, "multiple")
+  assert.equal(mixed.type, "mixed")
+  const names = mixed.matches.map((m) => normalizeCodexKey(m.entry.name))
+  assert.equal(new Set(names).size, names.length, "跨图鉴候选应按名称去重")
+  const bai = mixed.matches.find((m) => m.entry.name === "白冰凌花")
+  assert.equal(bai?.type, "flower", "专门图鉴条目应优先于通用物品表")
+  assert.equal(mixed.matches[0]?.type, "flower", "跨图鉴候选列表应将专门图鉴排在通用物品前面")
+})
+
+test("lookupRecipes returns detail for exact match and merged candidate list for multi-hits", () => {
+  const exact = lookupRecipes("乡蔬小麦面")
+  assert.equal(exact?.mode, "exact")
+  assert.equal(exact.entry.name, "乡蔬小麦面")
+
+  const salads = lookupRecipes("沙拉")
+  assert.equal(salads?.mode, "multiple")
+  assert.equal(salads.reason, "name")
+  assert.ok(salads.total >= 2)
+
+  const tomato = lookupRecipes("西红柿")
+  assert.equal(tomato?.mode, "multiple")
+  assert.equal(tomato.canonical, "番茄")
+  assert.equal(tomato.aliased, true)
+  assert.equal(tomato.reason, "mixed")
+  assert.ok(tomato.total >= 10)
+  const tomatoNames = tomato.matches.map((r) => normalizeCodexKey(r.name))
+  assert.equal(new Set(tomatoNames).size, tomatoNames.length)
+
+  const fruits = lookupRecipes("水果类")
+  assert.equal(fruits?.mode, "multiple")
+  assert.equal(fruits.reason, "ingredient")
+  assert.ok(fruits.total > 24)
+})
+
+test("lookupIsland resolves region aliases and returns multiple candidates on ambiguous query", () => {
+  const h83 = lookupIsland("H83")
+  assert.equal(h83?.mode, "exact")
+  assert.equal(h83.island.name, "禾夏H83区")
+
+  const unique = lookupIsland("灰矿")
+  assert.equal(unique?.mode, "fuzzy")
+  assert.equal(unique.island.name, "灰矿之屿")
+
+  const multi = lookupIsland("湖心")
+  assert.equal(multi?.mode, "multiple")
+  assert.ok(multi.total >= 2)
+  assert.ok(multi.matches.some((m) => m.island.name === "转角湖心露屿"))
+  assert.ok(multi.matches.some((m) => m.island.name === "流水湖心之屿"))
+})
+
+test("Codex bare commands return usage hints and command aliases match properly", async () => {
+  const codex = new Codex()
+  const matchRule = (msg) => codex.rule.find((r) => new RegExp(r.reg, "i").test(msg))?.fnc
+
+  assert.equal(matchRule("p花卉"), "usageHint")
+  assert.equal(matchRule("p花"), "usageHint")
+  assert.equal(matchRule("p星屿"), "usageHint")
+  assert.equal(matchRule("p图鉴"), "usageHint")
+  assert.equal(matchRule("p作物"), "usageHint")
+  assert.equal(matchRule("p家具"), "usageHint")
+  assert.equal(matchRule("p花 冰凌花"), "flower")
+  assert.equal(matchRule("p家具 餐桌"), "furniture")
+  assert.equal(matchRule("p料理 沙拉"), "recipe")
+  assert.equal(matchRule("p邻居 果果"), "neighbor")
+  assert.equal(matchRule("p花卉列表"), "listCodex")
+
+  const replies = []
+  await codex.usageHint({ msg: "p花卉", reply: (t) => replies.push(t) })
+  assert.equal(replies.length, 1)
+  assert.match(replies[0], /用法：p花卉/)
+  assert.match(replies[0], /p花卉列表/)
+
+  const community = new Community()
+  const matchCommunity = (msg) => community.rule.find((r) => new RegExp(r.reg, "i").test(msg))?.fnc
+  assert.equal(matchCommunity("p格连商店"), "myShop")
+  assert.equal(matchCommunity("p格林商店"), "myShop")
+  assert.equal(matchCommunity("p我的格连商店"), "myShop")
+  assert.equal(matchCommunity("p格连商店 VVD7MADJ"), "myShop")
 })

@@ -1,14 +1,26 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-26 01:23:27
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 16:35:55
+ * @FilePath: /petit-plugin/src/render/codexCard.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import { shell, esc, paragraphs } from "./theme.js"
 
 /** 图鉴卡片。支持物品 / 生物 / 菜谱 / 友邻 / 花卉 / 作物。 */
 
 const TYPE_META = {
-  catalog: { label: "物品图鉴", icon: "📦", scene: "codex" },
-  creature: { label: "生物图鉴", icon: "🐟", scene: "codex" },
-  recipe: { label: "料理图鉴", icon: "🍲", scene: "codex" },
-  neighbor: { label: "友邻档案", icon: "🌱", scene: "forest" },
-  flower: { label: "花卉图鉴", icon: "🌸", scene: "forest" },
-  crop: { label: "作物图鉴", icon: "🌾", scene: "forest" }
+  catalog: { label: "物品图鉴", short: "物品", icon: "📦", scene: "codex" },
+  creature: { label: "生物图鉴", short: "生物", icon: "🐟", scene: "codex" },
+  recipe: { label: "料理图鉴", short: "料理", icon: "🍲", scene: "codex" },
+  neighbor: { label: "友邻档案", short: "友邻", icon: "🌱", scene: "forest" },
+  flower: { label: "花卉图鉴", short: "花卉", icon: "🌸", scene: "forest" },
+  crop: { label: "作物图鉴", short: "作物", icon: "🌾", scene: "forest" },
+  mixed: { label: "图鉴检索", short: "图鉴", icon: "🔍", scene: "codex" }
 }
 
 /** 实测低饱和莫兰迪品质色体系（参考实机 #08/#18/#23/#34/#42） */
@@ -392,57 +404,75 @@ export function codexDetail(type, entry, extra = {}) {
   })
 }
 
-/** 列表卡 */
-export function codexList({ title, subtitle = "", items = [], type = "catalog", page = 1, pageSize = 24, pageCmd = undefined }) {
+/** 列表卡（支持单类整表、食材反查与多候选检索） */
+export function codexList({
+  title,
+  subtitle = "",
+  items = [],
+  type = "catalog",
+  page = 1,
+  pageSize = 24,
+  pageCmd = undefined,
+  hint = "",
+  total = undefined
+}) {
   const meta = TYPE_META[type] || TYPE_META.catalog
+  const totalCount = Number.isFinite(total) ? total : items.length
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize))
   const curPage = Math.min(Math.max(1, Math.floor(Number(page) || 1)), totalPages)
   const start = (curPage - 1) * pageSize
   const slice = items.slice(start, start + pageSize)
 
   const rows = slice.map((it) => {
-    const fallbackIcon = type === "crop" ? cropPrimaryVariety(it)?.icon : ""
+    const itemType = it._codexType || (type === "mixed" ? "catalog" : type)
+    const itemMeta = TYPE_META[itemType] || meta
+    const fallbackIcon = itemType === "crop" ? cropPrimaryVariety(it)?.icon : ""
     const icon = safeImage(it.icon || it.image || it.avatar || fallbackIcon)
-    const qRaw = type === "flower" ? (it.quality || it.grade) : it.quality
+    const qRaw = itemType === "flower" ? (it.quality || it.grade) : it.quality
     const q = qualityInfo(qRaw)
     const slotBg = q?.slot || "#e5e2d3"
     let sub = ""
-    if (type === "crop") {
+    if (itemType === "crop") {
       const vc = it.variantCount || it.varieties?.length
       sub = vc ? `${vc} 个品种` : ""
-    } else if (type === "flower") {
+    } else if (itemType === "flower") {
       sub = [it.family, Array.isArray(it.colors) ? it.colors.join("、") : it.color].filter(Boolean).join(" · ")
-    } else if (type === "neighbor") {
+    } else if (itemType === "neighbor") {
       sub = [it.job, it.origin].filter(Boolean).join(" · ")
-    } else if (type === "recipe") {
+    } else if (itemType === "recipe") {
       sub = [it.category].filter(Boolean).join(" · ")
     } else {
       sub = [it.category || it.subcategory || it.creatureType, it.quality].filter(Boolean).join(" · ")
     }
+    if (type === "mixed") {
+      sub = [itemMeta.short, sub].filter(Boolean).join(" · ")
+    }
     const dot = q ? `<span class="qdot" style="background:${q.color}"></span>` : ""
     const subHtml = dot || sub ? `<div class="sub">${dot}${esc(sub)}</div>` : ""
     return `<div class="it">
-      <div class="ic-frame" style="--slot-bg:${slotBg}"><div class="ic">${icon ? `<img src="${icon}" alt="">` : meta.icon}</div></div>
+      <div class="ic-frame" style="--slot-bg:${slotBg}"><div class="ic">${icon ? `<img src="${icon}" alt="">` : itemMeta.icon}</div></div>
       <div class="bd"><div class="nm">${esc(it.name)}</div>${subHtml}</div>
     </div>`
   }).join("")
 
   const cmd = pageCmd === undefined ? `p${title}` : pageCmd
-  let footerHtml = `共 ${items.length} 条`
-  if (totalPages > 1 && cmd) {
+  let footerHtml = `共 ${totalCount} 条`
+  if (hint) {
+    footerHtml = `<span class="list-pager"><span>共 ${totalCount} 条</span><span>·</span><span class="cmd">${esc(hint)}</span></span>`
+  } else if (totalPages > 1 && cmd) {
     footerHtml = curPage < totalPages
-      ? `<span class="list-pager"><span>共 ${items.length} 条</span><span>·</span><span class="cmd">发「${esc(cmd)} ${curPage + 1}」翻页</span></span>`
-      : `<span class="list-pager"><span>共 ${items.length} 条</span><span>·</span><span class="cmd">已是最后一页 · 发「${esc(cmd)} 1」回首页</span></span>`
+      ? `<span class="list-pager"><span>共 ${totalCount} 条</span><span>·</span><span class="cmd">发「${esc(cmd)} ${curPage + 1}」翻页</span></span>`
+      : `<span class="list-pager"><span>共 ${totalCount} 条</span><span>·</span><span class="cmd">已是最后一页 · 发「${esc(cmd)} 1」回首页</span></span>`
   }
 
-  const sideText = totalPages > 1 ? `第 ${curPage}/${totalPages} 页` : `共 ${items.length} 条`
+  const sideText = totalPages > 1 ? `第 ${curPage}/${totalPages} 页` : `共 ${totalCount} 条`
 
   const body = `
   <div class="main">
     <div class="page-head">
       <div>
         <h1 class="page-title">${esc(title)}</h1>
-        <p class="page-sub">${esc(subtitle || `共 ${items.length} 条`)}${totalPages > 1 ? ` · 第 ${curPage}/${totalPages} 页` : ""}</p>
+        <p class="page-sub">${esc(subtitle || `共 ${totalCount} 条`)}${totalPages > 1 ? ` · 第 ${curPage}/${totalPages} 页` : ""}</p>
       </div>
     </div>
     <div class="grid2">${rows || `<div class="kcard"><div class="n">没有数据</div></div>`}</div>
@@ -458,6 +488,19 @@ export function codexList({ title, subtitle = "", items = [], type = "catalog", 
     width: 1180,
     extraCss: LIST_CSS
   })
+}
+
+/** 候选列表纯文本（兜底） */
+export function codexCandidatesText({ title, items = [], type = "catalog", total = items.length, cmdPrefix = "p图鉴" }) {
+  const lines = [`【${title}】共 ${total} 条匹配：`]
+  for (const it of items.slice(0, 15)) {
+    const itemType = it._codexType || type
+    const tag = type === "mixed" ? `[${(TYPE_META[itemType] || TYPE_META.catalog).short}] ` : ""
+    lines.push(`· ${tag}${it.name}`)
+  }
+  if (total > 15) lines.push(`… 还有 ${total - 15} 条，请输入更精确的名称`)
+  lines.push(`发送「${cmdPrefix} <完整名称>」查看详情。`)
+  return lines.join("\n")
 }
 
 /** 纯文本详情（兜底） */

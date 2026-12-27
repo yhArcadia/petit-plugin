@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 15:43:57
+ * @LastEditTime: 2026-12-27 16:35:44
  * @FilePath: /petit-plugin/src/codex/store.js
  * @Description: 
  * 
@@ -25,6 +25,7 @@ import path from "node:path"
 import { pluginRoot } from "../config/config.js"
 import { mpReady, mpRecipeList, mpRecipeToEntry } from "../maapetit/store.js"
 import { log } from "../utils/logger.js"
+import { normalizeCodexKey as norm, resolveCodexAlias } from "./aliases.js"
 export const CODEX_SEED_DIR = path.join(pluginRoot, "resources", "codex")
 export const CODEX_SYNC_DIR = path.join(pluginRoot, "data", "codex-sync")
 
@@ -68,13 +69,6 @@ function load(name) {
   cache.set(name, data)
   return data
 }
-
-const norm = (s) =>
-  String(s || "")
-    .normalize("NFKC")
-    .toLowerCase()
-    .replace(/[\s\u00a0]+/g, "")
-    .replace(/[「」『』【】《》"'`·・、,，.。:：;；!！?？~～\-—_/\\|()（）[\]{}]/g, "")
 
 /** 精确名 → 条目（懒构建） */
 function indexOf(list, key = "name") {
@@ -187,6 +181,205 @@ function getIndex(type) {
   return (catalogIndex ||= indexOf(catalogItems()))
 }
 
+function listForType(type, { categories } = {}) {
+  if (type === "creature") return creatures()
+  if (type === "recipe") return allRecipes()
+  if (type === "flower") return flowers()
+  if (type === "crop") return crops()
+  if (type === "neighbor") return neighbors()
+  const items = catalogItems()
+  if (Array.isArray(categories) && categories.length) {
+    return items.filter((c) => categories.includes(c.category))
+  }
+  return items
+}
+
+function entryKeys(it) {
+  const keys = []
+  const main = norm(it?.name)
+  if (main) keys.push(main)
+  for (const a of it?.aliases || []) {
+    const ka = norm(a)
+    if (ka && !keys.includes(ka)) keys.push(ka)
+  }
+  return keys
+}
+
+/** 排序候选：跨图鉴时专门表优先于通用 catalog，同层级前缀命中优先、短名优先 */
+function sortCandidatePairs(pairs, q, multiType = false) {
+  return [...pairs].sort((a, b) => {
+    if (multiType) {
+      const ca = a.type === "catalog" ? 1 : 0
+      const cb = b.type === "catalog" ? 1 : 0
+      if (ca !== cb) return ca - cb
+    }
+    const ka = norm(a.entry?.name)
+    const kb = norm(b.entry?.name)
+    const pa = ka.startsWith(q) ? 0 : 1
+    const pb = kb.startsWith(q) ? 0 : 1
+    if (pa !== pb) return pa - pb
+    if (ka.length !== kb.length) return ka.length - kb.length
+    return 0
+  })
+}
+
+function lookupInGroups(groups, rawQuery, { limit = 24, multiType = false } = {}) {
+  const { raw, canonical, aliased } = resolveCodexAlias(rawQuery)
+  const q = norm(canonical)
+  if (!q) return null
+
+  // 1) 精确匹配（按组优先级命中即返回）
+  for (const [type, list] of groups) {
+    for (const it of list) {
+      if (entryKeys(it).includes(q)) {
+        return { mode: "exact", type, entry: it, query: raw, canonical, aliased }
+      }
+    }
+  }
+
+  // 2) 目标名 / 别名 / 花系包含查询词（跨表按归一化名去重，专门表优先于 catalog）
+  const seen = new Set()
+  const contains = []
+  for (const [type, list] of groups) {
+    for (const it of list) {
+      const mainKey = norm(it?.name)
+      if (!mainKey) continue
+      const keys = entryKeys(it)
+      const hitByName = keys.some((k) => k.includes(q))
+      const hitByFamily = type === "flower" && norm(it?.family) === q
+      if (!hitByName && !hitByFamily) continue
+      const dedupeKey = multiType ? mainKey : `${type}:${mainKey}`
+      if (seen.has(dedupeKey)) continue
+      seen.add(dedupeKey)
+      contains.push({ type, entry: it })
+    }
+  }
+  if (contains.length === 1) {
+    return { mode: "fuzzy", type: contains[0].type, entry: contains[0].entry, query: raw, canonical, aliased }
+  }
+  if (contains.length > 1) {
+    const sorted = sortCandidatePairs(contains, q, multiType)
+    return {
+      mode: "multiple",
+      type: multiType ? "mixed" : groups[0][0],
+      matches: sorted.slice(0, limit).map((x) => (multiType ? x : x.entry)),
+      total: sorted.length,
+      query: raw,
+      canonical,
+      aliased
+    }
+  }
+
+  // 3) 查询词包含目标名（取匹配目标名最长的；唯一最长返回详情，并列多条返回候选）
+  const revSeen = new Set()
+  const rev = []
+  for (const [type, list] of groups) {
+    for (const it of list) {
+      const mainKey = norm(it?.name)
+      if (!mainKey) continue
+      let bestLen = 0
+      for (const k of entryKeys(it)) {
+        if (k && q.includes(k) && k.length > bestLen) bestLen = k.length
+      }
+      if (!bestLen) continue
+      const dedupeKey = multiType ? mainKey : `${type}:${mainKey}`
+      if (revSeen.has(dedupeKey)) continue
+      revSeen.add(dedupeKey)
+      rev.push({ type, entry: it, len: bestLen })
+    }
+  }
+  if (rev.length) {
+    rev.sort((a, b) => b.len - a.len)
+    const maxLen = rev[0].len
+    const top = rev.filter((x) => x.len === maxLen)
+    if (top.length === 1) {
+      return { mode: "fuzzy", type: top[0].type, entry: top[0].entry, query: raw, canonical, aliased }
+    }
+    return {
+      mode: "multiple",
+      type: multiType ? "mixed" : groups[0][0],
+      matches: top.slice(0, limit).map((x) => (multiType ? { type: x.type, entry: x.entry } : x.entry)),
+      total: top.length,
+      query: raw,
+      canonical,
+      aliased
+    }
+  }
+
+  return null
+}
+
+/**
+ * 按指定类型结构化查找：
+ *   - 精确同名 → mode: "exact"
+ *   - 模糊唯一命中 → mode: "fuzzy"
+ *   - 模糊多条命中 → mode: "multiple"（matches 为条目数组）
+ */
+export function lookupByType(type, query, { categories, limit = 24 } = {}) {
+  return lookupInGroups([[type, listForType(type, { categories })]], query, { limit, multiType: false })
+}
+
+/**
+ * 跨图鉴结构化查找（专门图鉴优先于通用 catalog）：
+ *   - 精确同名 → mode: "exact"
+ *   - 模糊唯一命中 → mode: "fuzzy"
+ *   - 模糊多条命中 → mode: "multiple", type: "mixed"（matches 为 { type, entry }[]）
+ */
+export function lookupAny(query, { limit = 24 } = {}) {
+  const groups = [
+    ["creature", creatures()],
+    ["recipe", allRecipes()],
+    ["flower", flowers()],
+    ["crop", crops()],
+    ["neighbor", neighbors()],
+    ["catalog", catalogItems()]
+  ]
+  return lookupInGroups(groups, query, { limit, multiType: true })
+}
+
+/**
+ * 菜谱查找：精确菜名 > 菜名包含 + 食材反查合并去重
+ *   - 精确同名或唯一命中 → mode: "exact" | "fuzzy"
+ *   - 多条命中 → mode: "multiple"（reason: "name" | "ingredient" | "mixed"）
+ */
+export function lookupRecipes(query, { limit = 60 } = {}) {
+  const { raw, canonical, aliased } = resolveCodexAlias(query)
+  const q = norm(canonical)
+  if (!q) return null
+
+  const all = allRecipes()
+  const exact = all.find((r) => norm(r.name) === q)
+  if (exact) return { mode: "exact", entry: exact, query: raw, canonical, aliased }
+
+  const byName = all.filter((r) => norm(r.name).includes(q))
+  const byIng = all.filter((r) =>
+    (r.ingredients || []).some((i) => (i.names || []).some((n) => norm(n).includes(q)))
+  )
+
+  const seen = new Set()
+  const merged = []
+  for (const r of [...byName, ...byIng]) {
+    const k = norm(r.name)
+    if (!k || seen.has(k)) continue
+    seen.add(k)
+    merged.push(r)
+  }
+  if (!merged.length) return null
+  if (merged.length === 1) {
+    return { mode: "fuzzy", entry: merged[0], query: raw, canonical, aliased }
+  }
+  const reason = byName.length && byIng.length ? "mixed" : byName.length ? "name" : "ingredient"
+  return {
+    mode: "multiple",
+    reason,
+    matches: merged.slice(0, limit),
+    total: merged.length,
+    query: raw,
+    canonical,
+    aliased
+  }
+}
+
 function matchInGroups(groups, q) {
   // 1) 精确匹配
   for (const [type, map] of groups) {
@@ -210,7 +403,8 @@ function matchInGroups(groups, q) {
 
 /** 按指定类型查找；catalog 支持 categories 过滤 */
 export function findByType(type, query, { categories } = {}) {
-  const q = norm(query)
+  const { canonical } = resolveCodexAlias(query)
+  const q = norm(canonical)
   if (!q) return null
   const map =
     type === "catalog" && Array.isArray(categories) && categories.length
@@ -221,7 +415,8 @@ export function findByType(type, query, { categories } = {}) {
 
 /** 按名称在多个图鉴里找（专门图鉴优先于通用 catalog） */
 export function findAny(query) {
-  const q = norm(query)
+  const { canonical } = resolveCodexAlias(query)
+  const q = norm(canonical)
   if (!q) return null
 
   const groups = [
@@ -276,33 +471,58 @@ export function listBy(type, filter = "") {
   return []
 }
 
-/** 按名称查找星屿（精确匹配优先，其次包含匹配） */
-export function findIsland(query) {
-  const q = norm(query)
+/** 按名称结构化查找星屿（精确 > 唯一包含 > 多条候选） */
+export function lookupIsland(query) {
+  const { raw, canonical, aliased } = resolveCodexAlias(query)
+  const q = norm(canonical)
   if (!q) return null
   const regions = islandRegions()
   for (const r of regions) {
     for (const i of r.islands || []) {
-      if (norm(i.name) === q) return { region: r, island: i }
+      if (norm(i.name) === q) return { mode: "exact", region: r, island: i, query: raw, canonical, aliased }
     }
   }
+  const seen = new Set()
+  const contains = []
   for (const r of regions) {
     for (const i of r.islands || []) {
-      if (norm(i.name).includes(q)) return { region: r, island: i, fuzzy: true }
+      const k = norm(i.name)
+      if (!k || !k.includes(q) || seen.has(k)) continue
+      seen.add(k)
+      contains.push({ region: r, island: i })
     }
+  }
+  if (contains.length === 1) {
+    return { mode: "fuzzy", region: contains[0].region, island: contains[0].island, query: raw, canonical, aliased }
+  }
+  if (contains.length > 1) {
+    return { mode: "multiple", matches: contains, total: contains.length, query: raw, canonical, aliased }
   }
   for (const r of regions) {
     for (const i of r.islands || []) {
       const k = norm(i.name)
-      if (k && q.includes(k)) return { region: r, island: i, fuzzy: true }
+      if (k && q.includes(k)) return { mode: "fuzzy", region: r, island: i, query: raw, canonical, aliased }
     }
   }
   return null
 }
 
+/** 按名称查找星屿（精确匹配优先，其次包含匹配） */
+export function findIsland(query) {
+  const res = lookupIsland(query)
+  if (!res) return null
+  if (res.mode === "multiple") {
+    return { region: res.matches[0].region, island: res.matches[0].island, fuzzy: true }
+  }
+  return res.mode === "exact"
+    ? { region: res.region, island: res.island }
+    : { region: res.region, island: res.island, fuzzy: true }
+}
+
 /** 按特产/产出/树木/花卉反查星屿 */
 export function findIslandsBySpecialty(query) {
-  const q = norm(query)
+  const { canonical } = resolveCodexAlias(query)
+  const q = norm(canonical)
   if (!q) return []
   const hits = []
   for (const r of islandRegions()) {

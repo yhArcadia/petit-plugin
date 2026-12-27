@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 15:31:36
+ * @LastEditTime: 2026-12-27 16:33:45
  * @FilePath: /petit-plugin/apps/community.js
  * @Description: 
  * 
@@ -23,6 +23,7 @@ import {
 } from "../src/site/publish.js"
 import { getStarCode, setStarCode, removeStarCode, isValidStarCode } from "../src/site/starcode.js"
 import { parseShopArgs, parseTeamArgs } from "../src/site/query.js"
+import { resolveCodexAlias } from "../src/codex/aliases.js"
 import { collectPrices, groupPricesByCrop, groupShopByCode, dedupeShopGroups, paginateGroups } from "../src/site/transform.js"
 import { fillIcons } from "../src/site/icons.js"
 import { getHygToken, fetchMarketHomeForAccount, fetchGoodsList } from "../src/mys/marketApi.js"
@@ -59,7 +60,7 @@ export class Community extends PlanetApp {
         { reg: rule("(?:今日)?菜价(?:\\s+(.+))?$"), fnc: "price" },
         { reg: rule("(?:寄售|求购)(?:\\s+(\\S+))?$"), fnc: "tradeList" },
         { reg: rule("社区商店(?:\\s+(.+))?$"), fnc: "communityShop" },
-        { reg: rule("(?:(?:我的|自己|他的|她的|[Tt][Aa]的|别人|他人)(?:的)?|(?:查看|看))?商店(?:\\s*(.+))?$"), fnc: "myShop" },
+        { reg: rule("(?:(?:我的|自己|他的|她的|[Tt][Aa]的|别人|他人)(?:的)?|(?:查看|看))?(?:格[连林])?商店(?:\\s*(.+))?$"), fnc: "myShop" },
         { reg: rule("排行(?:\\s+(\\S+))?$"), fnc: "ranking" },
         { reg: rule("社区活动(?:\\s+(.+))?$"), fnc: "activity" }
       ]
@@ -269,14 +270,15 @@ export class Community extends PlanetApp {
   async price(e) {
     if (!this.enabled) return false
     const m = this.match(e, rule("(?:今日)?菜价(?:\\s+(.+))?$"))
-    const kw = (m?.[1] || "").trim()
+    const rawKw = (m?.[1] || "").trim()
+    const kw = rawKw ? resolveCodexAlias(rawKw).canonical : ""
 
     // 优先读官方市集；官方为空时回退社区数据
     const home = await this.marketHome(e)
     if (home && home.crops.length) {
       const crops = kw ? home.crops.filter((c) => c.name.includes(kw)) : home.crops
       if (kw && !crops.length) {
-        return e.reply(`你的市集里没有「${kw}」。发 p菜价 看全部。`, false, { at: false })
+        return e.reply(`你的市集里没有「${rawKw}」。发 p菜价 看全部。`, false, { at: false })
       }
       const data = { ...home, crops }
       return this.sendCard(e, marketPriceCard(data), { tag: "market-price", text: marketText(data, "price") })
@@ -291,15 +293,15 @@ export class Community extends PlanetApp {
     if (!items.length) return e.reply("暂时没有菜价数据。", false, { at: false })
 
     const data = kw ? items.filter((i) => `${i.crops_data || ""}${i.related_name || ""}${i.title || ""}`.includes(kw)) : items
-    if (!data.length) return e.reply(`没有找到「${kw}」的菜价记录。发 p菜价 看全部。`, false, { at: false })
+    if (!data.length) return e.reply(`没有找到「${rawKw}」的菜价记录。发 p菜价 看全部。`, false, { at: false })
 
     return this.sendCard(e, priceCard(data), { tag: "price", text: communityText("price", collectPrices(data)) })
   }
 
-  /** p商店 / p我的商店 [@群友 / QQ / UID / 星空码] —— 看自己或他人的官方市集 */
+  /** p商店 / p我的商店 / p格连商店 [@群友 / QQ / UID / 星空码] —— 看自己或他人的官方市集 */
   async myShop(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("(?:(?:我的|自己|他的|她的|[Tt][Aa]的|别人|他人)(?:的)?|(?:查看|看))?商店(?:\\s*(.+))?$"))
+    const m = this.match(e, rule("(?:(?:我的|自己|他的|她的|[Tt][Aa]的|别人|他人)(?:的)?|(?:查看|看))?(?:格[连林])?商店(?:\\s*(.+))?$"))
     const selfQQ = this.qq(e)
     const target = parseQueryTarget(e, m?.[1] || "")
     const askedOther = /(?:他的|她的|ta的|别人|他人)/i.test(this.parse(e))
