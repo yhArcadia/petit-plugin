@@ -2,12 +2,13 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-25 17:25:15
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 15:23:22
+ * @LastEditTime: 2026-12-27 17:18:53
  * @FilePath: /petit-plugin/apps/sync.js
  * @Description: 
  * 
  * Copyright (c) 2026 by wq154, All Rights Reserved. 
  */
+
 import { spawn } from "node:child_process"
 import path from "node:path"
 import { PlanetApp, rule } from "../src/app/base.js"
@@ -96,7 +97,7 @@ export class Sync extends PlanetApp {
 
     const ack = await reactOrReply(e, EMOJI.TEA, "正在同步图鉴数据…", { recallSec: 60 })
     const r = await this.runSync(false)
-    void ack.recallNow()
+    await ack.finish()
     const tail = r.out.split("\n").filter(Boolean).slice(-6).join("\n")
     if (r.code !== 0) {
       void setMsgEmojiLike(e, EMOJI.NO)

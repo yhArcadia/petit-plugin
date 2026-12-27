@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 23:03:08
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 00:20:25
+ * @LastEditTime: 2026-12-27 17:20:44
  * @FilePath: /petit-plugin/tests/utils.test.mjs
  * @Description: 
  * 
@@ -16,7 +16,16 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { getPluginInfo, getPluginVersion } from "../src/utils/version.js"
 import { log, LOG_PREFIX, redactSecrets, containsCookieSecret } from "../src/utils/logger.js"
-import { EMOJI, setMsgEmojiLike, recallMessage, reactOrReply, extractMessageIds, mentionedUserId } from "../src/utils/message.js"
+import {
+  EMOJI,
+  resolveEmojiType,
+  setMsgEmojiLike,
+  delMsgEmojiLike,
+  recallMessage,
+  reactOrReply,
+  extractMessageIds,
+  mentionedUserId
+} from "../src/utils/message.js"
 import { normalizeOthersPolicy, canQueryOthers, othersDeniedMessage } from "../src/utils/permission.js"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -268,6 +277,106 @@ test("extractMessageIds and reactOrReply support reaction-first, text fallback, 
   assert.equal(await manual.recallNow(), true)
   assert.equal(await manual.recallNow(), false)
   assert.deepEqual(manualDeleted, ["tmp-99"])
+})
+
+test("EMOJI constants, resolveEmojiType, delMsgEmojiLike, and reactOrReply.finish work across adapters", async () => {
+  assert.equal(EMOJI.COFFEE, 60)
+  assert.equal(EMOJI.TEA, 171)
+  assert.equal(resolveEmojiType(EMOJI.TEA), 1)
+  assert.equal(resolveEmojiType(EMOJI.PARTY_POPPER), 2)
+  assert.equal(resolveEmojiType(EMOJI.TEA, 2), 2)
+
+  // Type 2 Unicode Emoji 自动补传第 3 参 type=2 给 group.setReaction / delReaction
+  const icqqCalls = []
+  const icqqEvt = {
+    seq: 77,
+    group: {
+      async setReaction(...args) {
+        icqqCalls.push(["set", ...args])
+        return true
+      },
+      async delReaction(...args) {
+        icqqCalls.push(["del", ...args])
+        return true
+      }
+    }
+  }
+  assert.equal(await setMsgEmojiLike(icqqEvt, EMOJI.SPARKLE), true)
+  assert.equal(await delMsgEmojiLike(icqqEvt, EMOJI.SPARKLE), true)
+  assert.deepEqual(icqqCalls, [
+    ["set", 77, EMOJI.SPARKLE, 2],
+    ["del", 77, EMOJI.SPARKLE, 2]
+  ])
+
+  // Milky / OneBot v11 / Lagrange 取消贴表情逐层降级
+  const delMilky = []
+  assert.equal(
+    await delMsgEmojiLike(
+      {
+        group_id: 10086,
+        message_seq: 88,
+        bot: {
+          async send_group_message_reaction(...args) {
+            delMilky.push(args)
+            return { retcode: 0 }
+          }
+        }
+      },
+      EMOJI.TEA
+    ),
+    true
+  )
+  assert.deepEqual(delMilky, [[10086, 88, String(EMOJI.TEA), false]])
+
+  const delFallback = []
+  assert.equal(
+    await delMsgEmojiLike(
+      {
+        group_id: "10086",
+        message_id: "m-del",
+        bot: {
+          async sendApi(action, params) {
+            delFallback.push([action, params])
+            if (action === "set_msg_emoji_like") return { status: "failed" }
+            return { retcode: 0 }
+          }
+        }
+      },
+      EMOJI.COFFEE
+    ),
+    true
+  )
+  assert.deepEqual(delFallback, [
+    ["set_msg_emoji_like", { message_id: "m-del", emoji_id: String(EMOJI.COFFEE), set: false }],
+    ["set_group_reaction", { group_id: 10086, message_id: "m-del", code: String(EMOJI.COFFEE), is_add: false }]
+  ])
+
+  // reactOrReply.finish() 贴表情成功时幂等删除过渡表情
+  const reactEvents = []
+  const ack = await reactOrReply(
+    {
+      seq: 12,
+      group: {
+        async setReaction(seq, id) {
+          reactEvents.push(["add", seq, id])
+          return true
+        },
+        async delReaction(seq, id) {
+          reactEvents.push(["del", seq, id])
+          return true
+        }
+      }
+    },
+    EMOJI.TEA,
+    "处理中…"
+  )
+  assert.equal(ack.reacted, true)
+  assert.equal(await ack.finish(), true)
+  assert.equal(await ack.finish(), false)
+  assert.deepEqual(reactEvents, [
+    ["add", 12, EMOJI.TEA],
+    ["del", 12, EMOJI.TEA]
+  ])
 })
 
 test("recallMessage and mentionedUserId handle adapter variants safely", async () => {

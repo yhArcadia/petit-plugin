@@ -2,12 +2,13 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 02:14:38
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-26 23:37:39
+ * @LastEditTime: 2026-12-27 17:18:31
  * @FilePath: /petit-plugin/apps/daily.js
  * @Description: 
  * 
  * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
  */
+
 import { PlanetApp, rule } from "../src/app/base.js"
 import { dailyStore, splitTaskTokens } from "../src/daily/store.js"
 import { dailyCard, dailyText } from "../src/render/dailyCard.js"
@@ -148,7 +149,7 @@ export class Daily extends PlanetApp {
     }
     const ack = await reactOrReply(e, EMOJI.TEA, "正在同步米游社友邻与签到状态…", { recallSec: 20 })
     const sync = await this.trySyncAccount(qq, { forceNeighbors: true, forceSign: true })
-    void ack.recallNow()
+    await ack.finish()
     if (sync.errors?.length && !sync.neighborCount && !sync.synced.length) {
       void setMsgEmojiLike(e, EMOJI.NO)
       return e.reply("同步米游社数据失败，可能是 Cookie 已失效或接口异常，请稍后再试或私聊重新 p绑定ck。", false, { at: false })

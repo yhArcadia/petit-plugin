@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-25 17:25:15
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 15:31:50
+ * @LastEditTime: 2026-12-27 17:18:42
  * @FilePath: /petit-plugin/apps/mys.js
  * @Description: 
  * 
@@ -103,11 +103,11 @@ export class Mys extends PlanetApp {
     try {
       roles = await rolesByCookie(ck)
     } catch (err) {
-      void ack.recallNow()
+      await ack.finish()
       void setMsgEmojiLike(e, EMOJI.NO)
       return e.reply(`Cookie 无效：${err.message}`, false, { at: false })
     }
-    void ack.recallNow()
+    await ack.finish()
     const hyg = roles.filter((r) => HYG_BIZ.has(r.biz))
     if (!hyg.length) {
       void setMsgEmojiLike(e, EMOJI.SHRUG)
