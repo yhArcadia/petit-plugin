@@ -1,3 +1,14 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-21 19:13:50
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 17:10:22
+ * @FilePath: /petit-plugin/src/maapetit/store.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import fs from "node:fs"
 import path from "node:path"
 import { pluginRoot } from "../config/config.js"
@@ -6,14 +17,24 @@ import { pluginRoot } from "../config/config.js"
  * MaaPetit 手册数据（data/maapetit/）
  * 由 scripts/sync-maapetit.mjs 从 GitHub 拉取，只读使用。
  */
-const DIR = path.join(pluginRoot, "data", "maapetit")
+export const MAAPETIT_DIR = path.join(pluginRoot, "data", "maapetit")
+let mpDir = MAAPETIT_DIR
 const cache = new Map()
+
+export function getMaapetitDir() {
+  return mpDir
+}
+
+export function setMaapetitDir(dir = MAAPETIT_DIR) {
+  mpDir = dir || MAAPETIT_DIR
+  reloadMaapetit()
+}
 
 function load(name) {
   if (cache.has(name)) return cache.get(name)
   let data = null
   try {
-    data = JSON.parse(fs.readFileSync(path.join(DIR, `${name}.json`), "utf8"))
+    data = JSON.parse(fs.readFileSync(path.join(mpDir, `${name}.json`), "utf8"))
   } catch {
     data = null
   }
@@ -36,6 +57,36 @@ const norm = (s) =>
     .toLowerCase()
     .replace(/[\s\u00a0]+/g, "")
 
+/** MaaPetit 与主图鉴之间的已知同名异写映射 */
+const CREATURE_NAME_VARIANTS = {
+  金黄突额隆头鱼: "黄金突额隆头鱼"
+}
+
+const FLOWER_FAMILY_CN = {
+  lily: "百合",
+  amaryllis: "朱顶红",
+  daisy: "雏菊",
+  moon_rose: "月季",
+  king_protea: "帝王花",
+  sunflower: "向日葵",
+  winter_adonis: "冰凌花",
+  bellflower: "风铃草",
+  dahlia: "小丽花",
+  portulaca: "大花马齿苋",
+  canna: "美人蕉",
+  violet: "紫罗兰",
+  agapanthus: "百子莲",
+  petunia: "矮牵牛"
+}
+
+function canonicalFlowerName(name, family) {
+  const s = String(name || "").trim()
+  if (family === "portulaca" && s.endsWith("马齿苋") && !s.endsWith("大花马齿苋")) {
+    return s.replace(/马齿苋$/, "大花马齿苋")
+  }
+  return s
+}
+
 let index = null
 function getIndex() {
   if (index) return index
@@ -49,7 +100,9 @@ function getIndex() {
 
   const creatureMap = new Map()
   for (const c of creatures) {
-    for (const k of [c.names?.["zh-CN"], c.names?.["zh-TW"], c.names?.en]) {
+    const cn = c.names?.["zh-CN"]
+    const variant = cn ? CREATURE_NAME_VARIANTS[cn] : null
+    for (const k of [cn, variant, c.names?.["zh-TW"], c.names?.en]) {
       const n = norm(k)
       if (n && !creatureMap.has(n)) creatureMap.set(n, c)
     }
@@ -65,8 +118,12 @@ function getIndex() {
 
   const flowerMap = new Map()
   for (const [name, v] of Object.entries(flowers)) {
-    const k = norm(name)
-    if (k && !flowerMap.has(k)) flowerMap.set(k, { name, ...v })
+    const canonical = canonicalFlowerName(name, v?.family)
+    const entry = { name: canonical, rawName: name, ...v }
+    for (const k of [canonical, name]) {
+      const key = norm(k)
+      if (key && !flowerMap.has(key)) flowerMap.set(key, entry)
+    }
   }
 
   const cropMap = new Map()
@@ -267,6 +324,124 @@ export function extraFields(type, entry) {
   }
 
   return { fields }
+}
+
+/** MaaPetit 的生物列表 */
+export function mpCreatureList() {
+  return load("creatures")?.creatures || []
+}
+
+const CREATURE_SUBCATEGORY = {
+  fish: "水生生物",
+  shore: "海岸生物",
+  insect: "陆地生物"
+}
+
+/** 把 MaaPetit 生物条目转成插件现有 creature 结构 */
+export function mpCreatureToEntry(c) {
+  const rawName = String(c?.names?.["zh-CN"] || "").trim()
+  if (!rawName) return null
+  const name = CREATURE_NAME_VARIANTS[rawName] || rawName
+  const aliases = [rawName !== name ? rawName : "", c.names?.["zh-TW"], c.names?.en].filter(Boolean)
+  return {
+    name,
+    aliases,
+    subcategory: CREATURE_SUBCATEGORY[c.kind] || c.kind || "",
+    creatureType: c.kind || "",
+    quality: c.rank != null ? "★".repeat(Math.max(0, Number(c.rank) || 0)) || String(c.rank) : "",
+    habitat: HABITAT[c.habitat] || c.habitat || "",
+    season: Array.isArray(c.seasons) && c.seasons.length ? c.seasons.map((s) => SEASON[s] || s).join("、") : "",
+    time: TIME[c.time] || c.time || "",
+    weather: WEATHER[c.weather] || c.weather || "",
+    acquire: join(c.sources),
+    description: c.description?.["zh-CN"] || "",
+    icon: ""
+  }
+}
+
+/** MaaPetit 的作物列表 */
+export function mpCropList() {
+  const crops = load("cropDetails")?.crops || {}
+  return Object.entries(crops).map(([id, v]) => ({ id, ...v }))
+}
+
+const CROP_STAGE = { stunted: "瘦小", normal: "普通", odd: "奇异", bountiful: "丰硕", dreamcrown: "梦幻" }
+const CROP_STAGE_QUALITY = { stunted: "白色", normal: "白色", odd: "紫色", bountiful: "蓝色", dreamcrown: "金色" }
+
+/** 把 MaaPetit 作物条目转成插件现有 crop 结构 */
+export function mpCropToEntry(c) {
+  const name = String(c?.seedName || "").replace(/种子$/, "").trim()
+  if (!name) return null
+  const varieties =
+    c.fruits && typeof c.fruits === "object"
+      ? Object.keys(c.fruits).map((stage) => ({
+          variant: CROP_STAGE[stage] || stage,
+          name: stage === "normal" ? name : `${CROP_STAGE[stage] || stage}${name}`,
+          quality: CROP_STAGE_QUALITY[stage] || "白色",
+          icon: ""
+        }))
+      : []
+  const acquire = Array.isArray(c.seedShop) ? c.seedShop.map((s) => s?.name).filter(Boolean).join("、") : ""
+  return {
+    name,
+    kind: name,
+    aliases: [c.twName, c.enName].filter(Boolean),
+    season: c.seasonRaw ? String(c.seasonRaw).split(",").map((m) => `${m}月`).join("、") : "",
+    acquire,
+    varieties,
+    variantCount: varieties.length,
+    icon: ""
+  }
+}
+
+/** MaaPetit 的花卉列表 */
+export function mpFlowerList() {
+  const variants = load("flowerDetails")?.variants || {}
+  return Object.entries(variants).map(([name, v]) => ({ name, ...v }))
+}
+
+/** 把 MaaPetit 花卉条目转成插件现有 flower 结构 */
+export function mpFlowerToEntry(f) {
+  const rawName = String(f?.name || "").trim()
+  if (!rawName) return null
+  const name = canonicalFlowerName(rawName, f.family)
+  const aliases = rawName !== name ? [rawName] : []
+  const color = f.color ? (String(f.color).endsWith("色") ? f.color : `${f.color}色`) : ""
+  const acquire = Array.isArray(f.acquisition) ? f.acquisition.map((a) => a?.name || a).filter(Boolean).join("、") : ""
+  return {
+    name,
+    aliases,
+    family: FLOWER_FAMILY_CN[f.family] || f.family || "",
+    colors: color ? [color] : [],
+    grade: QUALITY[f.quality] || f.quality || "",
+    quality: QUALITY[f.quality] || f.quality || "",
+    acquire,
+    description: f.description || "",
+    icon: ""
+  }
+}
+
+/** MaaPetit 的友邻列表 */
+export function mpNeighborList() {
+  return load("neighbors") || []
+}
+
+/** 把 MaaPetit 友邻条目转成插件现有 neighbor 结构 */
+export function mpNeighborToEntry(n) {
+  const name = String(n?.names?.["zh-CN"] || "").trim()
+  if (!name) return null
+  const birthday =
+    n.birthday && n.birthday.month && n.birthday.day ? `${n.birthday.month}月${n.birthday.day}日` : ""
+  const aliases = [n.names?.["zh-TW"], n.names?.en, n.nickname, ...(n.playerNicknames || [])].filter(Boolean)
+  return {
+    name,
+    aliases,
+    birthday,
+    job: "",
+    origin: "",
+    intro_title: n.nickname || "",
+    avatar: ""
+  }
 }
 
 /** MaaPetit 的料理列表（165 道） */

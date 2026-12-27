@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-21 22:12:13
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:36:50
+ * @LastEditTime: 2026-12-27 17:11:41
  * @FilePath: /petit-plugin/tests/codex.test.mjs
  * @Description: 图鉴数据索引单元测试
  * 
@@ -11,6 +11,9 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
+import fs from "node:fs"
+import os from "node:os"
+import path from "node:path"
 import {
   findAny,
   findByType,
@@ -28,12 +31,13 @@ import {
   islandRegions,
   recipes,
   allRecipes,
-  catalogItems
+  catalogItems,
+  reload
 } from "../src/codex/store.js"
 import { CODEX_ALIASES, normalizeCodexKey, resolveCodexAlias } from "../src/codex/aliases.js"
 import { Codex } from "../apps/codex.js"
 import { Community } from "../apps/community.js"
-import { mpReady } from "../src/maapetit/store.js"
+import { mpReady, extraFields, getMaapetitDir, setMaapetitDir } from "../src/maapetit/store.js"
 
 test("findAny prefers specialized creature entry over catalog entry", () => {
   const hit = findAny("草鱼")
@@ -263,4 +267,130 @@ test("Codex bare commands return usage hints and command aliases match properly"
   assert.equal(matchCommunity("p格林商店"), "myShop")
   assert.equal(matchCommunity("p我的格连商店"), "myShop")
   assert.equal(matchCommunity("p格连商店 VVD7MADJ"), "myShop")
+})
+
+test("allRecipes backfills missing icons from catalog.json and avoids duplicate MaaPetit merges", (t) => {
+  if (!mpReady()) return t.skip("MaaPetit data not present")
+
+  const targetRecipes = [
+    "梦幻百香溢满杯",
+    "斑斓桃包",
+    "橙香桃包",
+    "蓝莓桃包",
+    "潮汐优格",
+    "琉璃水果派",
+    "原香醇麦蛋糕",
+    "阳光菠菠蛋糕",
+    "鲜莓慕雪蛋糕"
+  ]
+  const recipeMap = new Map(allRecipes().map((r) => [r.name, r]))
+  for (const name of targetRecipes) {
+    const entry = recipeMap.get(name)
+    assert.ok(entry, `缺少菜谱：${name}`)
+    assert.match(entry.image || entry.icon || "", /^https?:\/\//, `菜谱「${name}」应已从 catalog.json 补齐图标`)
+  }
+
+  // 主图鉴与 MaaPetit 存在异写（黄金突额隆头鱼 vs 金黄突额隆头鱼、白大花马齿苋 vs 白马齿苋），合并后不应重复且 extraFields 可正常命中
+  assert.equal(creatures().length, 317)
+  assert.equal(flowers().length, 93)
+  assert.equal(crops().length, 17)
+  assert.equal(neighbors().length, 12)
+
+  const portulacaExtra = extraFields("flower", { name: "白大花马齿苋" })
+  assert.match(portulacaExtra.fields?.["售价"] || "", /碎钱/)
+
+  const wrasseExtra = extraFields("creature", { name: "黄金突额隆头鱼" })
+  assert.match(wrasseExtra.fields?.["售价"] || "", /碎钱/)
+})
+
+test("MaaPetit incremental merge appends unseen creatures, crops, flowers, and neighbors", () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "petit-mp-merge-"))
+  const prevDir = getMaapetitDir()
+  try {
+    fs.writeFileSync(
+      path.join(tmpDir, "creatures.json"),
+      JSON.stringify({
+        creatures: [
+          {
+            id: "99901",
+            kind: "fish",
+            names: { "zh-CN": "星海幻彩鱼", en: "Starlight Fish" },
+            habitat: "sea",
+            time: "night",
+            weather: "rain",
+            seasons: ["winter"],
+            rank: 4,
+            sources: ["星海钓取"],
+            description: { "zh-CN": "测试新增生物" }
+          }
+        ]
+      })
+    )
+    fs.writeFileSync(
+      path.join(tmpDir, "cropDetails.json"),
+      JSON.stringify({
+        crops: {
+          "99902": {
+            seedName: "星露瓜种子",
+            enName: "Star Melon",
+            seasonRaw: "6,7,8",
+            seedShop: [{ name: "格连商店", prices: [5], currency: "碎钱" }],
+            fruits: { normal: 1, dreamcrown: 2 }
+          }
+        }
+      })
+    )
+    fs.writeFileSync(
+      path.join(tmpDir, "flowerDetails.json"),
+      JSON.stringify({
+        variants: {
+          星辉风铃草: {
+            family: "bellflower",
+            color: "蓝",
+            quality: "gold",
+            description: "测试新增花卉",
+            acquisition: [{ name: "测试屿" }]
+          }
+        }
+      })
+    )
+    fs.writeFileSync(
+      path.join(tmpDir, "neighbors.json"),
+      JSON.stringify([
+        {
+          id: "test-npc",
+          names: { "zh-CN": "星露测试员", en: "Star Tester" },
+          nickname: "小测",
+          birthday: { month: 5, day: 12 }
+        }
+      ])
+    )
+
+    setMaapetitDir(tmpDir)
+    reload()
+
+    const crHit = lookupByType("creature", "星海幻彩鱼")
+    assert.equal(crHit?.mode, "exact")
+    assert.equal(crHit.entry.subcategory, "水生生物")
+    assert.equal(crHit.entry.habitat, "海域")
+
+    const cropHit = lookupByType("crop", "星露瓜")
+    assert.equal(cropHit?.mode, "exact")
+    assert.equal(cropHit.entry.variantCount, 2)
+    assert.equal(cropHit.entry.acquire, "格连商店")
+
+    const flHit = lookupByType("flower", "星辉风铃草")
+    assert.equal(flHit?.mode, "exact")
+    assert.equal(flHit.entry.family, "风铃草")
+    assert.equal(flHit.entry.grade, "金色")
+
+    const nbHit = lookupAny("星露测试员")
+    assert.equal(nbHit?.mode, "exact")
+    assert.equal(nbHit.type, "neighbor")
+    assert.equal(nbHit.entry.birthday, "5月12日")
+  } finally {
+    setMaapetitDir(prevDir)
+    reload()
+    fs.rmSync(tmpDir, { recursive: true, force: true })
+  }
 })

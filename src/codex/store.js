@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:35:44
+ * @LastEditTime: 2026-12-27 17:08:16
  * @FilePath: /petit-plugin/src/codex/store.js
  * @Description: 
  * 
@@ -23,7 +23,20 @@
 import fs from "node:fs"
 import path from "node:path"
 import { pluginRoot } from "../config/config.js"
-import { mpReady, mpRecipeList, mpRecipeToEntry } from "../maapetit/store.js"
+import {
+  mpReady,
+  getMaapetitDir,
+  mpRecipeList,
+  mpRecipeToEntry,
+  mpCreatureList,
+  mpCreatureToEntry,
+  mpCropList,
+  mpCropToEntry,
+  mpFlowerList,
+  mpFlowerToEntry,
+  mpNeighborList,
+  mpNeighborToEntry
+} from "../maapetit/store.js"
 import { log } from "../utils/logger.js"
 import { normalizeCodexKey as norm, resolveCodexAlias } from "./aliases.js"
 export const CODEX_SEED_DIR = path.join(pluginRoot, "resources", "codex")
@@ -85,42 +98,91 @@ function indexOf(list, key = "name") {
 }
 
 let catalogIndex = null
+let catalogIcons = null
 let creatureIndex = null
 let recipeIndex = null
-let recipeIndexMpReady = false
 let neighborIndex = null
 let flowerIndex = null
 let cropIndex = null
+let indexMpSig = ""
+
+function mpSignature() {
+  return `${mpReady() ? "1" : "0"}:${getMaapetitDir()}`
+}
+
+function ensureMpFresh() {
+  const sig = mpSignature()
+  if (indexMpSig !== sig) {
+    creatureIndex = recipeIndex = neighborIndex = flowerIndex = cropIndex = null
+    indexMpSig = sig
+  }
+}
+
+function catalogIconMap() {
+  if (catalogIcons) return catalogIcons
+  const map = new Map()
+  for (const item of catalogItems()) {
+    const k = norm(item?.name)
+    const img = item?.icon || item?.image
+    if (k && img && !map.has(k)) map.set(k, img)
+  }
+  catalogIcons = map
+  return map
+}
+
+function backfillIcon(entry, field = "icon") {
+  if (!entry || entry.icon || entry.image || entry.avatar) return entry
+  const img = catalogIconMap().get(norm(entry.name))
+  return img ? { ...entry, [field]: img } : entry
+}
+
+function mergeWithMaapetit(ours, mpRawList, toEntry, iconField = "icon") {
+  const seen = new Set()
+  const addKeys = (it) => {
+    const k = norm(it?.name)
+    if (k) seen.add(k)
+    for (const a of it?.aliases || []) {
+      const ka = norm(a)
+      if (ka) seen.add(ka)
+    }
+  }
+  const base = (ours || []).map((it) => {
+    addKeys(it)
+    return backfillIcon(it, iconField)
+  })
+  const extra = []
+  for (const raw of mpRawList || []) {
+    const converted = toEntry(raw)
+    if (!converted) continue
+    const keys = [norm(converted.name), ...(converted.aliases || []).map((a) => norm(a))].filter(Boolean)
+    if (!keys.length || keys.some((k) => seen.has(k))) continue
+    for (const k of keys) seen.add(k)
+    extra.push(backfillIcon(converted, iconField))
+  }
+  return extra.length ? [...base, ...extra] : base
+}
 
 export function catalogItems() {
   return load("catalog")?.items || []
 }
 export function creatures() {
-  return load("creatures")?.items || []
+  const ours = load("creatures")?.items || []
+  return mergeWithMaapetit(ours, mpCreatureList(), mpCreatureToEntry, "icon")
 }
 export function recipes() {
   return (load("recipes")?.items || []).filter((r) => r && typeof r.name === "string" && r.name.trim())
 }
-/** 图鉴菜谱 + MaaPetit 补充菜谱（按归一化名去重） */
+/** 图鉴菜谱 + MaaPetit 补充菜谱（按归一化名去重，缺失图标从 catalog.json 按同名补齐） */
 export function allRecipes() {
-  const ours = recipes()
-  const names = new Set(ours.map((r) => norm(r.name)).filter(Boolean))
-  const extra = mpRecipeList()
-    .filter((r) => {
-      const k = norm(r?.name)
-      if (!k || names.has(k)) return false
-      names.add(k)
-      return true
-    })
-    .map((r) => mpRecipeToEntry(r))
-    .filter(Boolean)
-  return [...ours, ...extra]
+  return mergeWithMaapetit(recipes(), mpRecipeList(), mpRecipeToEntry, "image")
 }
 export function neighbors() {
-  return load("neighbors")?.items || []
+  const ours = load("neighbors")?.items || []
+  return mergeWithMaapetit(ours, mpNeighborList(), mpNeighborToEntry, "avatar")
 }
 export function flowers() {
-  return load("flowers")?.flowers || []
+  const ours = load("flowers")?.flowers || []
+  return mergeWithMaapetit(ours, mpFlowerList(), mpFlowerToEntry, "icon")
 }
 export function crossbreed() {
   return load("flowers")?.crossbreed || []
@@ -138,11 +200,12 @@ export function flowerCrossbreeds(name) {
   return { from, into }
 }
 export function crops() {
-  return (load("crops")?.crops || []).map((c) => ({
+  const ours = (load("crops")?.crops || []).map((c) => ({
     ...c,
     name: c.name || c.kind,
     icon: c.icon || c.varieties?.find((v) => v.variant === "普通")?.icon || c.varieties?.[0]?.icon || ""
   }))
+  return mergeWithMaapetit(ours, mpCropList(), mpCropToEntry, "icon")
 }
 export function islandRegions() {
   return load("island-maps")?.regions || []
@@ -166,15 +229,9 @@ export function codexStats() {
 }
 
 function getIndex(type) {
+  ensureMpFresh()
   if (type === "creature") return (creatureIndex ||= indexOf(creatures()))
-  if (type === "recipe") {
-    const ready = mpReady()
-    if (!recipeIndex || recipeIndexMpReady !== ready) {
-      recipeIndex = indexOf(allRecipes())
-      recipeIndexMpReady = ready
-    }
-    return recipeIndex
-  }
+  if (type === "recipe") return (recipeIndex ||= indexOf(allRecipes()))
   if (type === "flower") return (flowerIndex ||= indexOf(flowers()))
   if (type === "crop") return (cropIndex ||= indexOf(crops()))
   if (type === "neighbor") return (neighborIndex ||= indexOf(neighbors()))
@@ -544,8 +601,8 @@ export function findIslandsBySpecialty(query) {
 
 export function reload() {
   cache.clear()
-  catalogIndex = creatureIndex = recipeIndex = neighborIndex = flowerIndex = cropIndex = null
-  recipeIndexMpReady = false
+  catalogIndex = catalogIcons = creatureIndex = recipeIndex = neighborIndex = flowerIndex = cropIndex = null
+  indexMpSig = ""
 }
 
 /**
