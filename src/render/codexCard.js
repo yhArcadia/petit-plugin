@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:24:29
+ * @LastEditTime: 2026-12-27 18:46:39
  * @FilePath: /petit-plugin/src/render/codexCard.js
  * @Description: 
  * 
@@ -11,6 +11,7 @@
 
 import { shell, esc, paragraphs } from "./theme.js"
 import { normalizeIngredientQuality } from "../codex/recipeQuery.js"
+import { renderFlowerCrossbreedSvg } from "./flowerGraph.js"
 
 /** 图鉴卡片。支持物品 / 生物 / 菜谱 / 友邻 / 花卉 / 作物。 */
 
@@ -510,6 +511,17 @@ export function codexDetail(type, entry, extra = {}) {
 
   const cbFrom = type === "flower" ? (extra.crossbreeds?.from || []) : []
   const cbInto = type === "flower" ? (extra.crossbreeds?.into || []) : []
+  const cbGraphSvg =
+    type === "flower" && extra.crossbreedGraph?.recipes?.length
+      ? renderFlowerCrossbreedSvg({
+          flowers: extra.crossbreedGraph.flowers || [],
+          recipes: extra.crossbreedGraph.recipes,
+          focusName: entry.name
+        })
+      : ""
+  const cbGraphHtml = cbGraphSvg
+    ? `<div class="panel"><div class="sec-title">杂交培育图</div><div style="margin-top:4px;border-radius:20px;overflow:hidden">${cbGraphSvg}</div></div>`
+    : ""
   const cbFromHtml = cbFrom.length
     ? `<div class="panel"><div class="sec-title">杂交培育</div><div class="cb-list">${renderCrossbreedRows(cbFrom)}</div></div>`
     : ""
@@ -549,6 +561,7 @@ export function codexDetail(type, entry, extra = {}) {
     </div>
     ${type === "recipe" ? `${ingHtml}${kvBlock}` : `${kvBlock}${ingHtml}`}
     ${cropHtml}
+    ${cbGraphHtml}
     ${cbFromHtml}
     ${cbIntoHtml}
     ${descHtml}

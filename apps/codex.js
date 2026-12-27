@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:24:00
+ * @LastEditTime: 2026-12-27 18:45:50
  * @FilePath: /petit-plugin/apps/codex.js
  * @Description: 
  * 
@@ -11,6 +11,8 @@
 
 import { PlanetApp, rule } from "../src/app/base.js"
 import { codexDetail, codexList, flowerColorList, codexText, codexCandidatesText } from "../src/render/codexCard.js"
+import { flowerFamilyCard, flowerFamilyText, collectFocusedCrossbreeds } from "../src/render/flowerGraph.js"
+import { islandListCard, islandDetailCard } from "../src/render/islandCard.js"
 import { codeCard, codeText } from "../src/render/codeCard.js"
 import { extraFields } from "../src/maapetit/store.js"
 import { resolveCodexAlias } from "../src/codex/aliases.js"
@@ -18,7 +20,7 @@ import { QUALITY_LABEL } from "../src/codex/recipeQuery.js"
 import {
   lookupAny, lookupByType, lookupRecipes, lookupIsland, findIslandsBySpecialty,
   suggestAny, suggestByType, suggestRecipes, suggestIsland,
-  flowerCrossbreeds, flowerFamilies, listBy, allRecipes, neighbors, islandRegions, allCodes, codeInstructions
+  flowerCrossbreeds, familyCrossbreeds, flowerFamilies, crossbreed, listBy, allRecipes, neighbors, islandRegions, allCodes, codeInstructions
 } from "../src/codex/store.js"
 
 const CANDIDATE_LIMIT = 24
@@ -41,7 +43,13 @@ const BARE_USAGE_HINTS = {
 function extraFor(type, entry) {
   const extra = extraFields(type, entry)
   if (type === "flower" && entry?.name) {
-    return { ...extra, crossbreeds: flowerCrossbreeds(entry.name) }
+    const fam = flowerFamilies().find((f) => f.name === entry.family)
+    const focused = collectFocusedCrossbreeds(entry.name, crossbreed())
+    return {
+      ...extra,
+      crossbreeds: flowerCrossbreeds(entry.name),
+      crossbreedGraph: focused.length ? { flowers: fam?.items || [], recipes: focused } : null
+    }
   }
   return extra
 }
@@ -71,9 +79,10 @@ export class Codex extends PlanetApp {
       dsc: "星布谷地图鉴：物品/生物/花卉/菜谱/友邻/星屿",
       rule: [
         { reg: rule("星屿特产\\s+(.+)$"), fnc: "islandSpecialty" },
-        { reg: rule("星屿列表$"), fnc: "islandList" },
+        { reg: rule("星屿(?:列表|地图)$"), fnc: "islandList" },
         { reg: rule("星屿\\s+(.+)$"), fnc: "islandDetail" },
         { reg: rule("(海洋生物|海岸生物|陆地生物|生物|花卉|花色|友邻|邻居|菜谱|料理|食谱|家具|服饰|发型|作物|物品)列表(?:\\s*(\\d+))?$"), fnc: "listCodex" },
+        { reg: rule("(?:花卉)?杂交\\s+(.+)$"), fnc: "flowerCrossbreed" },
         { reg: rule("花(?:卉)?\\s+(.+)$"), fnc: "flower" },
         { reg: rule("(?:菜谱|料理|食谱)\\s+(.+)$"), fnc: "recipe" },
         { reg: rule("(?:友邻|好感|邻居)\\s+(.+)$"), fnc: "neighbor" },
@@ -226,7 +235,36 @@ export class Codex extends PlanetApp {
   async flower(e) {
     if (!this.enabled) return false
     const q = (this.match(e, rule("花(?:卉)?\\s+(.+)$"))?.[1] || "").trim()
-    return this.sendLookup(e, lookupByType("flower", q, { limit: CANDIDATE_LIMIT }), {
+    return this.sendFlowerQuery(e, q)
+  }
+
+  /** p杂交 / p花卉杂交 <花系或花名> —— 直接看花卉杂交流程图 */
+  async flowerCrossbreed(e) {
+    if (!this.enabled) return false
+    const q = (this.match(e, rule("(?:花卉)?杂交\\s+(.+)$"))?.[1] || "").trim()
+    return this.sendFlowerQuery(e, q)
+  }
+
+  async sendFlowerQuery(e, q) {
+    const res = lookupByType("flower", q, { limit: CANDIDATE_LIMIT })
+    if (res?.mode === "multiple" && res.matches.length) {
+      const famNames = [...new Set(res.matches.map((m) => m.family).filter(Boolean))]
+      if (famNames.length === 1) {
+        const family = famNames[0]
+        const recipes = familyCrossbreeds(family)
+        if (recipes.length) {
+          return this.sendCard(
+            e,
+            flowerFamilyCard({ family, flowers: res.matches, recipes, aliasNote: aliasNote(res) }),
+            {
+              tag: "codex-flower-family",
+              text: flowerFamilyText({ family, flowers: res.matches, recipes })
+            }
+          )
+        }
+      }
+    }
+    return this.sendLookup(e, res, {
       cmdPrefix: "p花卉",
       label: "花卉匹配",
       notFoundTitle: `没有找到花卉「${q}」`,
@@ -425,7 +463,7 @@ export class Codex extends PlanetApp {
     return this.sendCard(e, codeCard(data), { tag: "codes", text: codeText(data) })
   }
 
-  /** 星屿列表 / 详情 / 特产反查 */
+  /** 星屿列表 / 地图 / 详情 / 特产反查 */
   async islandList(e) {
     if (!this.enabled) return false
     const regions = islandRegions()
@@ -435,7 +473,10 @@ export class Codex extends PlanetApp {
       lines.push(`\n${r.name || r.id}（${(r.islands || []).length} 座）`)
       for (const i of r.islands || []) lines.push(`· ${i.name}`)
     }
-    return e.reply(lines.join("\n"), false, { at: false })
+    return this.sendCard(e, islandListCard(regions), {
+      tag: "island-list",
+      text: lines.join("\n")
+    })
   }
 
   async islandDetail(e) {
@@ -454,6 +495,7 @@ export class Codex extends PlanetApp {
         { at: false }
       )
     }
+    const extraObj = extraFields("island", { name: hit.island.name })
     const lines = [
       `【${hit.island.name}】`,
       `区域：${hit.region.name || hit.region.id}`,
@@ -464,12 +506,18 @@ export class Codex extends PlanetApp {
       hit.island.creatures ? `生物：${hit.island.creatures}` : "",
       hit.island.note ? `备注：${hit.island.note}` : ""
     ].filter(Boolean)
-    const extra = extraFields("island", { name: hit.island.name }).fields || {}
-    for (const [k, v] of Object.entries(extra)) {
+    for (const [k, v] of Object.entries(extraObj.fields || {})) {
       if (["区域", "生物", "特产"].includes(k)) continue
       lines.push(`${k}：${v}`)
     }
-    return e.reply(lines.join("\n"), false, { at: false })
+    return this.sendCard(
+      e,
+      islandDetailCard({ region: hit.region, island: hit.island, extra: extraObj }),
+      {
+        tag: "island-detail",
+        text: lines.join("\n")
+      }
+    )
   }
 
   async islandSpecialty(e) {

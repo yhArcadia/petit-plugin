@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:24:19
+ * @LastEditTime: 2026-12-27 18:46:27
  * @FilePath: /petit-plugin/src/codex/store.js
  * @Description: 
  * 
@@ -252,6 +252,13 @@ export function flowerCrossbreeds(name) {
     if (norm(c.parent1) === q || norm(c.parent2) === q) into.push(c)
   }
   return { from, into }
+}
+
+/** 查某个花系的全部杂交配方 */
+export function familyCrossbreeds(familyName) {
+  const q = norm(familyName)
+  if (!q) return []
+  return crossbreed().filter((c) => norm(c.family) === q)
 }
 export function crops() {
   const ours = (load("crops")?.crops || []).map((c) => ({

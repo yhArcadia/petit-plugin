@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:24:47
+ * @LastEditTime: 2026-12-27 18:48:11
  * @FilePath: /petit-plugin/tests/codexCard.test.mjs
  * @Description: 图鉴卡片渲染单元测试
  * 
@@ -15,12 +15,18 @@ import {
   findByType,
   lookupAny,
   flowerCrossbreeds,
+  familyCrossbreeds,
   flowerFamilies,
+  crossbreed,
+  islandRegions,
+  findIsland,
   listBy,
   allRecipes
 } from "../src/codex/store.js"
 import { extraFields, mpReady } from "../src/maapetit/store.js"
 import { codexDetail, codexList, flowerColorList, codexText, codexCandidatesText } from "../src/render/codexCard.js"
+import { flowerFamilyCard, flowerFamilyText, renderFlowerCrossbreedSvg, collectFocusedCrossbreeds } from "../src/render/flowerGraph.js"
+import { islandListCard, islandDetailCard } from "../src/render/islandCard.js"
 import { renderProfileCardHtml } from "../src/render/profileCard.js"
 import { pluginFooter } from "../src/render/footer.js"
 
@@ -231,4 +237,51 @@ test("codexList renders mixed candidate cards with type prefixes, hint pill, and
   })
   assert.match(text, /\[花卉\] 白冰凌花/)
   assert.match(text, /发送「p图鉴 <完整名称>」查看详情/)
+})
+
+test("flower crossbreed SVG graph renders full family tree and focused single-flower tree", () => {
+  const fams = flowerFamilies()
+  const adonis = fams.find((f) => f.name === "冰凌花")
+  assert.ok(adonis)
+  const recipes = familyCrossbreeds("冰凌花")
+  assert.equal(recipes.length, 4)
+
+  const famHtml = flowerFamilyCard({ family: "冰凌花", flowers: adonis.items, recipes })
+  assert.match(famHtml, /<svg viewBox="/)
+  assert.match(famHtml, /C · 基础/)
+  assert.match(famHtml, /S · 传说/)
+  assert.match(famHtml, /寒霜冰凌花/)
+  assert.match(flowerFamilyText({ family: "冰凌花", flowers: adonis.items, recipes }), /白冰凌花 \+ 红冰凌花 → 奶桃冰凌花/)
+
+  // 单花聚焦子图：寒霜冰凌花应递归追踪回 C 级亲本并带金色高亮环
+  const focused = collectFocusedCrossbreeds("寒霜冰凌花", crossbreed())
+  assert.ok(focused.length >= 3)
+  const focusedSvg = renderFlowerCrossbreedSvg({ flowers: adonis.items, recipes: focused, focusName: "寒霜冰凌花" })
+  assert.match(focusedSvg, /stroke="#f4c85d"/)
+  assert.match(focusedSvg, /白冰凌花/)
+
+  // 自交配方（绿向日葵 + 绿向日葵 -> 奶黄向日葵）应显示 ×2 汇合标
+  const sunflowerSvg = renderFlowerCrossbreedSvg({
+    flowers: fams.find((f) => f.name === "向日葵")?.items || [],
+    recipes: familyCrossbreeds("向日葵")
+  })
+  assert.match(sunflowerSvg, /×2/)
+})
+
+test("starsea 36-island pure SVG map cards render overview and single-island highlight", () => {
+  const regions = islandRegions()
+  const listHtml = islandListCard(regions)
+  assert.match(listHtml, /三区 36 岛星海航图/)
+  assert.match(listHtml, /<svg viewBox="/)
+  assert.match(listHtml, /禾夏H83区/)
+  assert.match(listHtml, /灰矿之屿/)
+
+  const hit = findIsland("灰矿之屿")
+  assert.ok(hit)
+  const detailHtml = islandDetailCard({ region: hit.region, island: hit.island, extra: extraFields("island", hit.island) })
+  assert.match(detailHtml, /星区航图定位/)
+  assert.match(detailHtml, /<svg viewBox="/)
+  assert.match(detailHtml, /灰矿之屿/)
+  assert.match(detailHtml, /stroke="#f4c85d"/)
+  assert.match(detailHtml, /李树/)
 })
