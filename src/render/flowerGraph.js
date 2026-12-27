@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 18:38:26
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 19:10:48
+ * @LastEditTime: 2026-12-27 19:27:32
  * @FilePath: /petit-plugin/src/render/flowerGraph.js
  * @Description: 花卉杂交树状流程图
  *
@@ -310,16 +310,16 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
 
   const W = 1040
   const PAD_X = 26
-  const HEADER_H = 52
+  const PAD_TOP = 14
   const LANE_STEP = 16
-  const TOP_TRACK_H = topSkipCount ? 18 + topSkipCount * LANE_STEP : 10
-  const BOT_TRACK_H = botSkipCount ? 24 + botSkipCount * LANE_STEP : 22
+  const TOP_TRACK_H = topSkipCount ? 16 + topSkipCount * LANE_STEP : 8
+  const BOT_TRACK_H = botSkipCount ? 22 + botSkipCount * LANE_STEP : 20
   const NODE_W = activeCols.length >= 4 ? 166 : 200
   const NODE_H = 46
   const ROW_GAP = 28
   const maxRows = Math.max(...activeCols.map((c) => c.list.length))
   const contentH = maxRows * NODE_H + Math.max(0, maxRows - 1) * ROW_GAP
-  const CONTENT_TOP = HEADER_H + TOP_TRACK_H
+  const CONTENT_TOP = PAD_TOP + TOP_TRACK_H
   const H = CONTENT_TOP + contentH + BOT_TRACK_H
 
   const colSpan = activeCols.length > 1 ? (W - PAD_X * 2 - NODE_W) / (activeCols.length - 1) : 0
@@ -381,7 +381,7 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
           kind = "top-skip"
           laneIdx = topLaneOf.get(k)
           // index 0 在最上方（外层），更大 index 靠近内容区（内层）
-          laneY = HEADER_H + 12 + laneIdx * LANE_STEP
+          laneY = PAD_TOP + 8 + laneIdx * LANE_STEP
         } else {
           kind = "bot-skip"
           laneIdx = botLaneOf.get(k) ?? 0
@@ -516,15 +516,6 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
     )
   }
 
-  const colHeadersSvg = colXList
-    .map(
-      ({ x, meta }) => `
-      <rect x="${x}" y="10" width="${NODE_W}" height="32" rx="16" fill="${meta.bg}" stroke="${meta.color}" stroke-width="1.5"/>
-      <circle cx="${x + 17}" cy="26" r="5" fill="${meta.color}"/>
-      <text x="${x + NODE_W / 2 + 5}" y="27" text-anchor="middle" dominant-baseline="central" fill="${meta.fg}" font-size="15.5" font-weight="800">${esc(meta.label)}</text>`
-    )
-    .join("")
-
   const nodesSvg = [...pos.entries()]
     .map(([name, p]) => {
       const meta = GRADE_META[p.gradeIdx] || GRADE_META[0]
@@ -544,7 +535,6 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
 
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="花卉杂交流程图">
     <rect x="0" y="0" width="${W}" height="${H}" rx="20" fill="#ecead4" fill-opacity="0.55"/>
-    ${colHeadersSvg}
     ${skipEdgesSvg.join("")}
     ${directEdgesSvg.join("")}
     ${junctionsSvg.join("")}
@@ -606,10 +596,9 @@ export function flowerFamilyCard({ family, flowers = [], recipes = [], aliasNote
       const q = qualityInfo(it.quality || it.grade)
       const slotBg = q?.slot || "#e5e2d3"
       const color = Array.isArray(it.colors) ? it.colors.join("、") : it.color || ""
-      const dot = q ? `<span class="qdot" style="background:${q.color}"></span>` : ""
       return `<div class="it">
         <div class="ic-frame" style="--slot-bg:${slotBg}"><div class="ic">${icon ? `<img src="${icon}" alt="">` : "🌸"}</div></div>
-        <div class="bd"><div class="nm">${esc(it.name)}</div><div class="sub">${dot}${esc([q?.label ? `${q.label}品质` : "", color].filter(Boolean).join(" · "))}</div></div>
+        <div class="bd"><div class="nm">${esc(it.name)}</div>${color ? `<div class="sub">${esc(color)}</div>` : ""}</div>
       </div>`
     })
     .join("")

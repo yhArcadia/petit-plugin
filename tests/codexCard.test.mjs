@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 19:11:32
+ * @LastEditTime: 2026-12-27 19:27:45
  * @FilePath: /petit-plugin/tests/codexCard.test.mjs
  * @Description: 图鉴卡片渲染单元测试
  * 
@@ -249,17 +249,26 @@ test("flower crossbreed SVG graph renders full family tree and focused single-fl
 
   const famHtml = flowerFamilyCard({ family: "冰凌花", flowers: adonis.items, recipes })
   assert.match(famHtml, /<svg viewBox="/)
-  assert.match(famHtml, /C · 基础/)
-  assert.match(famHtml, /S · 传说/)
+  assert.doesNotMatch(famHtml, /C · 基础|S · 传说/)
   assert.match(famHtml, /寒霜冰凌花/)
   assert.match(flowerFamilyText({ family: "冰凌花", flowers: adonis.items, recipes }), /白冰凌花 \+ 红冰凌花 → 奶桃冰凌花/)
 
-  // 单花聚焦子图：寒霜冰凌花应递归追踪回 C 级亲本并带金色高亮环
+  // 单花聚焦子图：寒霜冰凌花应递归追踪回 C 级亲本并带金色高亮环；有培育图时省略旧版可杂交出板块
   const focused = collectFocusedCrossbreeds("寒霜冰凌花", crossbreed())
   assert.ok(focused.length >= 3)
   const focusedSvg = renderFlowerCrossbreedSvg({ flowers: adonis.items, recipes: focused, focusName: "寒霜冰凌花" })
   assert.match(focusedSvg, /stroke="#f4c85d"/)
   assert.match(focusedSvg, /白冰凌花/)
+
+  const whiteAdonis = findByType("flower", "白冰凌花")
+  const detailWithGraph = codexDetail("flower", whiteAdonis.entry, {
+    ...extraFields("flower", whiteAdonis.entry),
+    crossbreeds: flowerCrossbreeds("白冰凌花"),
+    crossbreedGraph: { flowers: adonis.items, recipes: collectFocusedCrossbreeds("白冰凌花", crossbreed()) }
+  })
+  assert.match(detailWithGraph, /杂交培育图/)
+  assert.doesNotMatch(detailWithGraph, /<div class="sec-title">可杂交出<\/div>/)
+  assert.doesNotMatch(detailWithGraph, /<div class="sec-title">杂交培育<\/div>/)
 
   // 自交配方（绿向日葵 + 绿向日葵 -> 奶黄向日葵）应显示 ×2 汇合标
   const sunflowerSvg = renderFlowerCrossbreedSvg({

@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:56:40
+ * @LastEditTime: 2026-12-27 19:25:59
  * @FilePath: /petit-plugin/src/render/codexCard.js
  * @Description: 
  * 
@@ -532,10 +532,11 @@ export function codexDetail(type, entry, extra = {}) {
   const cbGraphHtml = cbGraphSvg
     ? `<div class="panel"><div class="sec-title">杂交培育图</div><div style="margin-top:4px;border-radius:20px;overflow:hidden">${cbGraphSvg}</div></div>`
     : ""
-  const cbFromHtml = cbFrom.length
+  // 有可视化杂交培育图时不再重复展示文字版「杂交培育 / 可杂交出」板块
+  const cbFromHtml = !cbGraphHtml && cbFrom.length
     ? `<div class="panel"><div class="sec-title">杂交培育</div><div class="cb-list">${renderCrossbreedRows(cbFrom)}</div></div>`
     : ""
-  const cbIntoHtml = cbInto.length
+  const cbIntoHtml = !cbGraphHtml && cbInto.length
     ? `<div class="panel"><div class="sec-title">可杂交出</div><div class="cb-list">${renderCrossbreedRows(cbInto.slice(0, 8))}</div>${cbInto.length > 8 ? `<div class="cb-more">等共 ${cbInto.length} 条路线</div>` : ""}</div>`
     : ""
 
@@ -727,10 +728,9 @@ export function flowerColorList({
           const q = qualityInfo(it.quality || it.grade)
           const slotBg = q?.slot || "#e5e2d3"
           const sub = Array.isArray(it.colors) ? it.colors.join("、") : it.color || ""
-          const dot = q ? `<span class="qdot" style="background:${q.color}"></span>` : ""
           return `<div class="it">
             <div class="ic-frame" style="--slot-bg:${slotBg}"><div class="ic">${icon ? `<img src="${icon}" alt="">` : "🌸"}</div></div>
-            <div class="bd"><div class="nm">${esc(it.name)}</div>${dot || sub ? `<div class="sub">${dot}${esc(sub)}</div>` : ""}</div>
+            <div class="bd"><div class="nm">${esc(it.name)}</div>${sub ? `<div class="sub">${esc(sub)}</div>` : ""}</div>
           </div>`
         })
         .join("")
