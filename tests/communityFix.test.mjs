@@ -1,8 +1,17 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 15:25:52
+ * @FilePath: /petit-plugin/tests/communityFix.test.mjs
+ * @Description: 测试社区指令的参数解析与过滤
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
 import test from "node:test"
 import assert from "node:assert/strict"
 import { cstDate, gameDay, isExpired } from "../src/site/time.js"
-import { parseShopArgs, parseTeamArgs, filterGroupsByKeyword } from "../src/site/query.js"
-import { pickImageUrl, getQuotedImageUrl } from "../src/ocr/image.js"
+import { parseShopArgs, parseTeamArgs } from "../src/site/query.js"
 
 const utc = (s) => Date.parse(s)
 
@@ -50,39 +59,4 @@ test("parseTeamArgs handles start time with a space", () => {
   assert.equal(parseTeamArgs("标题 玩法 4 今晚8点")?.startAt, "今晚8点")
   assert.equal(parseTeamArgs("标题 玩法 4"), null)
   assert.equal(parseTeamArgs("标题 玩法 四 12-20 20:00"), null)
-})
-
-test("filterGroupsByKeyword filters local shop groups", () => {
-  const groups = [
-    { code: "AAAA1111", author: "小明", items: [{ name: "白皮鞋" }, { name: "木桌" }] },
-    { code: "BBBB2222", author: "小红", items: [{ name: "木椅" }] }
-  ]
-  assert.equal(filterGroupsByKeyword(groups, ""), groups)
-  const r = filterGroupsByKeyword(groups, "鞋")
-  assert.equal(r.length, 1)
-  assert.deepEqual(r[0].items.map((i) => i.name), ["白皮鞋"])
-  assert.equal(filterGroupsByKeyword(groups, "BBBB2222")[0].items.length, 1)
-  assert.equal(filterGroupsByKeyword(groups, "不存在").length, 0)
-})
-
-test("pickImageUrl handles arrays, objects and CQ strings", () => {
-  const seg = [{ type: "text", text: "x" }, { type: "image", url: "http://a/1.png" }]
-  assert.equal(pickImageUrl(seg), "http://a/1.png")
-  assert.equal(pickImageUrl({ message: seg }), "http://a/1.png")
-  assert.equal(pickImageUrl({ message: [{ type: "image", file: "http://a/2.png" }] }), "http://a/2.png")
-  assert.equal(pickImageUrl("[CQ:image,file=abc.image,url=http://a/3.png]"), "http://a/3.png")
-  assert.equal(pickImageUrl("[CQ:image,file=abc.image,url=https://x/y?appid=1&amp;fileid=2]"), "https://x/y?appid=1&fileid=2")
-  assert.equal(pickImageUrl("[CQ:image,file=abc.image]"), "abc.image")
-  assert.equal(pickImageUrl({ source: 1 }), "")
-  assert.equal(pickImageUrl(null), "")
-})
-
-test("getQuotedImageUrl falls back to getReply when e.source is an object without image", async () => {
-  const e = {
-    source: { seq: 1, time: 2 },
-    getReply: async () => ({ message: [{ type: "image", url: "http://a/4.png" }] })
-  }
-  assert.equal(await getQuotedImageUrl(e), "http://a/4.png")
-  assert.equal(await getQuotedImageUrl({ source: [{ type: "image", url: "http://a/5.png" }] }), "http://a/5.png")
-  assert.equal(await getQuotedImageUrl({ getReply: async () => { throw new Error("x") } }), "")
 })

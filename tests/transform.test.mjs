@@ -103,15 +103,15 @@ test("paginateGroups splits by item count without breaking up a group", () => {
   assert.deepEqual(pages[1].map((g) => g.code), ["C"])
 })
 
-test("myShop and recognizeShopShot use sendCard across all adapters", () => {
+test("myShop uses sendCard across all adapters and OCR modules are removed", () => {
   const src = fs.readFileSync(path.join(ROOT, "apps/community.js"), "utf8")
   const myShopBlock = src.slice(src.indexOf("async myShop("), src.indexOf("async tradeList("))
   assert.match(myShopBlock, /this\.sendCard\(e,\s*myMarketCard\(home/)
   assert.doesNotMatch(myShopBlock, /isQBot/)
-
-  const ocrBlock = src.slice(src.indexOf("async recognizeShopShot("), src.indexOf("\n  uploadInBackground("))
-  assert.match(ocrBlock, /this\.sendCard\(e,\s*card,\s*\{\s*tag:\s*"shop-ocr"/)
-  assert.doesNotMatch(ocrBlock, /isQBot/)
+  assert.equal(fs.existsSync(path.join(ROOT, "src/ocr")), false)
+  assert.equal(fs.existsSync(path.join(ROOT, "scripts/ocr.py")), false)
+  assert.equal(fs.existsSync(path.join(ROOT, "src/site/shops.js")), false)
+  assert.equal(fs.existsSync(path.join(ROOT, "src/site/settings.js")), false)
 })
 
 test("HELP_SECTIONS covers core commands without duplicate entries", () => {

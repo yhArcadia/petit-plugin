@@ -222,21 +222,33 @@ test("fetchMarketHomeForAccount caches responses per account and myMarketCard su
   clearTokenCache()
 })
 
-test("myShop rule matches self/other queries without hijacking p商店", () => {
+test("shop rules route p商店/p我的商店 to myShop and p社区商店 to communityShop without conflict", () => {
   const src = fs.readFileSync(path.join(ROOT, "apps/community.js"), "utf8")
-  const m = src.match(/rule\("([^"]+)"\),\s*fnc:\s*"myShop"/)
-  assert.ok(m)
-  const prefix = String.raw`^(?:p(?![A-Za-z])|P(?![A-Za-z])|planet(?![A-Za-z])|Planet(?![A-Za-z])|#星布谷地|#星布|#星谷|#杏鲍菇)`
-  const re = new RegExp(`${prefix}\\s*${m[1].replace(/\\\\/g, "\\")}`)
+  const pubMatch = src.match(/rule\("([^"]+)"\),\s*fnc:\s*"publishShop"/)
+  const commMatch = src.match(/rule\("([^"]+)"\),\s*fnc:\s*"communityShop"/)
+  const myMatch = src.match(/rule\("([^"]+)"\),\s*fnc:\s*"myShop"/)
+  assert.ok(pubMatch && commMatch && myMatch)
 
-  assert.equal(re.test("p我的商店"), true)
-  assert.equal(re.test("p我的商店 VVD7MADJ"), true)
-  assert.equal(re.test("p他的商店 123456"), true)
-  assert.equal(re.test("p她的商店"), true)
-  assert.equal(re.test("p TA的商店"), true)
-  assert.equal(re.test("#星布TA的商店"), true)
-  assert.equal(re.test("p查看商店 VVD7MADJ"), true)
-  assert.equal(re.test("p商店"), false)
-  assert.equal(re.test("p商店 2 番茄"), false)
-  assert.equal(re.test("p商店 识别"), false)
+  const prefix = String.raw`^(?:p(?![A-Za-z])|P(?![A-Za-z])|planet(?![A-Za-z])|Planet(?![A-Za-z])|#星布谷地|#星布|#星谷|#杏鲍菇)`
+  const toRe = (body) => new RegExp(`${prefix}\\s*${body.replace(/\\\\/g, "\\")}`)
+  const rules = [
+    ["publishShop", toRe(pubMatch[1])],
+    ["communityShop", toRe(commMatch[1])],
+    ["myShop", toRe(myMatch[1])]
+  ]
+  const route = (msg) => rules.find(([, re]) => re.test(msg))?.[0] || null
+
+  assert.equal(route("p商店 发布 沙发"), "publishShop")
+  assert.equal(route("p社区商店 发布 沙发"), "publishShop")
+  assert.equal(route("p社区商店"), "communityShop")
+  assert.equal(route("p社区商店 2 沙发"), "communityShop")
+  assert.equal(route("p商店"), "myShop")
+  assert.equal(route("p商店 VVD7MADJ"), "myShop")
+  assert.equal(route("p我的商店"), "myShop")
+  assert.equal(route("p我的商店 VVD7MADJ"), "myShop")
+  assert.equal(route("p他的商店 123456"), "myShop")
+  assert.equal(route("p她的商店"), "myShop")
+  assert.equal(route("p TA的商店"), "myShop")
+  assert.equal(route("#星布TA的商店"), "myShop")
+  assert.equal(route("p查看商店 VVD7MADJ"), "myShop")
 })

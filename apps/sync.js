@@ -1,3 +1,13 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 15:23:22
+ * @FilePath: /petit-plugin/apps/sync.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
 import { spawn } from "node:child_process"
 import path from "node:path"
 import { PlanetApp, rule } from "../src/app/base.js"
@@ -5,8 +15,6 @@ import { pluginRoot, getCfg } from "../src/config/config.js"
 import { reload } from "../src/codex/store.js"
 import { reloadMaapetit } from "../src/maapetit/store.js"
 import { resetIconIndex } from "../src/site/icons.js"
-import { resetOcrDict } from "../src/ocr/ocr.js"
-import { pruneShops } from "../src/site/shops.js"
 import { log } from "../src/utils/logger.js"
 import { EMOJI, setMsgEmojiLike, reactOrReply } from "../src/utils/message.js"
 
@@ -25,17 +33,8 @@ export class Sync extends PlanetApp {
       name: "星布谷地数据同步",
       dsc: "从图鉴站同步菜谱 / 友邻 / 花卉 / 星屿 / 兑换码",
       rule: [{ reg: rule("(?:同步|更新)数据$"), fnc: "sync" }],
-      task: [
-        // 每天 6 点清掉前一天的本地商店识别数据（商店每日刷新）
-        {
-          name: "[petit-plugin]本地商店数据清理",
-          cron: "0 0 6 * * ?",
-          fnc: () => {
-            const n = pruneShops()
-            if (n) log.m(`已清理 ${n} 条过期商店数据`)
-          }
-        },
-        ...(conf.enabled === false
+      task:
+        conf.enabled === false
           ? []
           : [
               {
@@ -43,8 +42,7 @@ export class Sync extends PlanetApp {
                 cron: conf.cron || "0 10 4 * * ?",
                 fnc: () => this.runSync(false)
               }
-            ])
-      ]
+            ]
     })
   }
 
@@ -73,7 +71,6 @@ export class Sync extends PlanetApp {
         reload()
         reloadMaapetit()
         resetIconIndex()
-        resetOcrDict()
         if (verbose) log.m(`数据同步完成 code=${code}`)
         resolve({ code, out: out.trim(), err: err.trim() })
       })

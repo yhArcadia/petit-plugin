@@ -1,9 +1,19 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 15:25:15
+ * @FilePath: /petit-plugin/src/site/query.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
 /**
  * 社区指令的参数解析与过滤（纯函数，便于单测）
  */
 
 /**
- * p商店 的参数：支持「<页码>」「<页码> <关键词>」「<关键词> <页码>」「<关键词>」
+ * p社区商店 的参数：支持「<页码>」「<页码> <关键词>」「<关键词> <页码>」「<关键词>」
  * @returns {{page:number, kw:string}}
  */
 export function parseShopArgs(arg) {
@@ -40,20 +50,4 @@ export function parseTeamArgs(raw) {
   const title = parts.join(" ")
   if (!title || !game || !startAt || !Number.isFinite(maxPlayers)) return null
   return { title, game, maxPlayers, startAt }
-}
-
-/** 按关键词过滤商店分组：命中星空码、作者或任一商品名，只保留命中的商品（星空码/作者命中则保留全部） */
-export function filterGroupsByKeyword(groups, kw) {
-  const k = String(kw || "").trim()
-  if (!k) return groups
-  const out = []
-  for (const g of groups) {
-    if (String(g.code || "").includes(k) || String(g.author || "").includes(k)) {
-      out.push(g)
-      continue
-    }
-    const items = (g.items || []).filter((i) => String(i.name || "").includes(k))
-    if (items.length) out.push({ ...g, items })
-  }
-  return out
 }
