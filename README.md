@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-21 19:13:50
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 15:39:48
+ * @LastEditTime: 2026-12-28 00:35:13
  * @FilePath: /petit-plugin/README.md
  * @Description: 
  * 
@@ -10,13 +10,16 @@
 -->
 # petit-plugin · 星布谷地助手
 
+> [!WARNING]
+> **本插件目前正处于早期开发中**，功能与本地数据结构可能随时调整，更新时可能出现不兼容变动。如无紧急需求，请等待正式发布 `1.0` 版本后再部署使用。
+
 > 本项目基于 [wq154](https://github.com/wq154) 的奠基工作从[wq154/planet-plugin](https://github.com/wq154/planet-plugin)（MIT License）派生并独立演进。
 
 《星布谷地》（Petit Planet）的 Yunzai 插件，提供图鉴、星屿、每日日常清单、市集、社区、米游社和兑换码查询。
 
 支持 **TRSS-Yunzai** 与 **Yunzai-Bot**。纯 JavaScript，无 npm 依赖。
 
-![version](https://img.shields.io/badge/version-1.0.0-6b9f62)
+![version](https://img.shields.io/badge/version-0.1.0-d3a63c)
 ![license](https://img.shields.io/badge/license-MIT-blue)
 ![node](https://img.shields.io/badge/node-%3E%3D18-2f7d57)
 
