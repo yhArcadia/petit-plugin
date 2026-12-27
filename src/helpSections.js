@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:14:38
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:46:18
+ * @LastEditTime: 2026-12-27 19:46:00
  * @FilePath: /petit-plugin/src/helpSections.js
  * @Description: 帮助卡分类内容：只保留常用指令，冷门指令不占版面
  * 
@@ -81,6 +81,8 @@ export const HELP_SECTIONS = [
       { cmd: "p日常 / p打卡 <编号…>", desc: "每日打卡清单 / 进行打卡" },
       { cmd: "p兑换码", desc: "可用兑换码" },
       { cmd: "p兑换 <码> / p一键兑换", desc: "兑换单个 / 全部" },
+      { cmd: "p资讯 / p公告 / p热帖 / p攻略帖", desc: "免 CK 米游社公开资讯" },
+      { cmd: "p提醒 / p开启提醒 <类型>", desc: "本群定时提醒（默认关闭）" },
       { cmd: "p解绑ck", desc: "解绑账号" }
     ]
   }

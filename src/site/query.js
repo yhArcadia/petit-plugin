@@ -1,15 +1,12 @@
 /*
- * @Author: wq154  https://github.com/wq154
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-25 17:25:15
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 15:25:15
+ * @LastEditTime: 2026-12-27 19:33:02
  * @FilePath: /petit-plugin/src/site/query.js
- * @Description: 
+ * @Description: 社区指令的参数解析与过滤（纯函数，便于单测）
  * 
- * Copyright (c) 2026 by wq154, All Rights Reserved. 
- */
-/**
- * 社区指令的参数解析与过滤（纯函数，便于单测）
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
  */
 
 /**

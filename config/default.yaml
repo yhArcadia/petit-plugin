@@ -48,3 +48,7 @@ query:
   #   master 仅允许 Bot 主人查询他人
   #   off    仅允许查询自己（公共多群托管大量陌生人 CK 时建议改为 off 或 admin）
   others: "all"
+
+# 群级定时提醒总开关（单群仍默认全部关闭，需群管理发「p开启提醒」按群订阅）
+reminder:
+  enabled: true
