@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-21 19:13:50
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 15:21:06
+ * @LastEditTime: 2026-12-27 15:39:48
  * @FilePath: /petit-plugin/README.md
  * @Description: 
  * 
@@ -274,7 +274,8 @@ petit-plugin/
 │   ├── site/                社区接口与数据整理
 │   ├── render/              卡片、图标缓存与渲染
 │   └── utils/               统一日志、脱敏与消息回应工具
-├── data/codex/              图鉴内置快照（运行时同步写入 data/codex-sync/）
+├── resources/codex/         图鉴内置快照
+├── data/                    运行时用户数据与同步缓存
 ├── scripts/                 数据同步与辅助脚本
 └── config/default.yaml      默认配置
 ```

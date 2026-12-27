@@ -5,16 +5,8 @@ temp/
 test/
 *.log
 
-# 运行时数据
-data/cdk-used.json
-data/bind.json
-data/uid-index.json
-data/starcode.json
-data/codex-sync/
-data/maapetit/
-data/img-cache/
-data/daily.json
-data/feedback.jsonl
+# 运行时数据与用户数据
+data/
 resources/img/official/npc/*
 resources/img/official/player/*
 !resources/img/official/npc/.gitkeep

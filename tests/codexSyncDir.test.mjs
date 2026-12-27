@@ -2,12 +2,13 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 22:54:32
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-26 22:57:12
+ * @LastEditTime: 2026-12-27 15:45:02
  * @FilePath: /petit-plugin/tests/codexSyncDir.test.mjs
  * @Description: 
  * 
  * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
  */
+
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs"
@@ -44,7 +45,9 @@ test("codex seed and sync directories are separated and aligned between store an
   assert.notEqual(CODEX_SEED_DIR, CODEX_SYNC_DIR)
   assert.equal(CODEX_SEED, CODEX_SEED_DIR)
   assert.equal(CODEX_SYNC, CODEX_SYNC_DIR)
+  assert.equal(path.basename(path.dirname(CODEX_SEED_DIR)), "resources")
   assert.equal(path.basename(CODEX_SEED_DIR), "codex")
+  assert.equal(path.basename(path.dirname(CODEX_SYNC_DIR)), "data")
   assert.equal(path.basename(CODEX_SYNC_DIR), "codex-sync")
 })
 

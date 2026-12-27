@@ -1,17 +1,29 @@
-// 图鉴数据自动同步：从 xinggu.i7f.cn 公开接口拉取（菜谱/友邻/花卉/星海/兑换码）
-// 写入运行时目录 data/codex-sync/（已由 .gitignore 忽略），不修改仓库内置快照 data/codex/。
-// 用法：
-//   node scripts/sync-data.mjs            只同步有变化的
-//   node scripts/sync-data.mjs --force    强制重写
-//   node scripts/sync-data.mjs --dry      只看会改什么
-// 说明：这些接口都带 version 字段，版本没变就跳过，避免无意义写盘。
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-25 17:25:15
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 15:43:46
+ * @FilePath: /petit-plugin/scripts/sync-data.mjs
+ * @Description: 
+ * 
+ * 图鉴数据自动同步：从 xinggu.i7f.cn 公开接口拉取（菜谱/友邻/花卉/星海/兑换码）
+ * 写入运行时目录 data/codex-sync/，不修改仓库内置快照 resources/codex/。
+ * 用法：
+ *   node scripts/sync-data.mjs            只同步有变化的
+ *   node scripts/sync-data.mjs --force    强制重写
+ *   node scripts/sync-data.mjs --dry      只看会改什么
+ * 说明：这些接口都带 version 字段，版本没变就跳过，避免无意义写盘。
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import fs from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { cstDate } from "../src/site/time.js"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-export const CODEX_SEED = path.join(ROOT, "data", "codex")
+export const CODEX_SEED = path.join(ROOT, "resources", "codex")
 export const CODEX_SYNC = path.join(ROOT, "data", "codex-sync")
 const STATE = path.join(CODEX_SYNC, "sync-state.json")
 const UA = "petit-plugin/1.0 (data sync; low rate)"

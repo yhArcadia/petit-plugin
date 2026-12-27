@@ -1,12 +1,13 @@
-import fs from "node:fs"
-import path from "node:path"
-import { pluginRoot } from "../config/config.js"
-import { mpReady, mpRecipeList, mpRecipeToEntry } from "../maapetit/store.js"
-import { log } from "../utils/logger.js"
-
-/**
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-22 19:10:27
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 15:43:57
+ * @FilePath: /petit-plugin/src/codex/store.js
+ * @Description: 
+ * 
  * 图鉴数据索引。本地只存文本，图标全部走云端直链。
- * 采用分层读取：优先读运行时同步目录 data/codex-sync/，缺失或损坏时自动回退内置快照 data/codex/。
+ * 采用分层读取：优先读运行时同步目录 data/codex-sync/，缺失或损坏时自动回退内置快照 resources/codex/。
  *   catalog.json      物品（家具 / 服饰 / 发型等）
  *   creatures.json    生物
  *   recipes.json      菜谱
@@ -15,8 +16,16 @@ import { log } from "../utils/logger.js"
  *   crops.json        作物
  *   island-maps.json  星屿地图
  *   ref_starsea.json  星海参考
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
  */
-export const CODEX_SEED_DIR = path.join(pluginRoot, "data", "codex")
+
+import fs from "node:fs"
+import path from "node:path"
+import { pluginRoot } from "../config/config.js"
+import { mpReady, mpRecipeList, mpRecipeToEntry } from "../maapetit/store.js"
+import { log } from "../utils/logger.js"
+export const CODEX_SEED_DIR = path.join(pluginRoot, "resources", "codex")
 export const CODEX_SYNC_DIR = path.join(pluginRoot, "data", "codex-sync")
 
 let seedDir = CODEX_SEED_DIR
