@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:47:12
+ * @LastEditTime: 2026-12-27 18:17:06
  * @FilePath: /petit-plugin/src/render/codexCard.js
  * @Description: 
  * 
@@ -46,7 +46,7 @@ const QUALITY_STYLES = {
   灰色: { label: "灰色", color: "#908d80", slot: "#d8d5c9", fg: "#faf8ea" }
 }
 
-function qualityInfo(q) {
+export function qualityInfo(q) {
   return QUALITY_STYLES[String(q || "").trim()] || null
 }
 

@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:56:59
+ * @LastEditTime: 2026-12-27 18:16:46
  * @FilePath: /petit-plugin/src/codex/store.js
  * @Description: 
  * 
@@ -453,32 +453,49 @@ export function findByType(type, query, { categories } = {}) {
   return matchInGroups([[type, map]], q)
 }
 
+function entryQuality(it) {
+  return it?.quality || it?.grade || ""
+}
+
+function attachSuggestionQuality(names, candidates) {
+  const qMap = new Map()
+  for (const c of candidates) {
+    const k = norm(c?.name)
+    if (k && !qMap.has(k)) qMap.set(k, c.quality || "")
+  }
+  return names.map((name) => ({ name, quality: qMap.get(norm(name)) || "" }))
+}
+
 /** 按指定类型给出错别字「你可能想找」建议（仅在未命中时调用） */
-export function suggestByType(type, query, { categories, limit = 5 } = {}) {
+export function suggestByType(type, query, { categories, limit = 5, withQuality = false } = {}) {
   const list = listForType(type, { categories })
-  return suggestCodexNames(query, list.map((it) => it.name), { limit })
+  const candidates = list.map((it) => ({ name: it.name, quality: entryQuality(it) }))
+  const names = suggestCodexNames(query, candidates, { limit })
+  return withQuality ? attachSuggestionQuality(names, candidates) : names
 }
 
 /** 跨图鉴给出错别字「你可能想找」建议（专门图鉴优先于通用 catalog） */
-export function suggestAny(query, { limit = 5 } = {}) {
+export function suggestAny(query, { limit = 5, withQuality = false } = {}) {
   const candidates = [
-    ...creatures().map((x) => ({ name: x.name, priority: 0 })),
-    ...allRecipes().map((x) => ({ name: x.name, priority: 0 })),
-    ...flowers().map((x) => ({ name: x.name, priority: 0 })),
-    ...crops().map((x) => ({ name: x.name, priority: 0 })),
-    ...neighbors().map((x) => ({ name: x.name, priority: 0 })),
-    ...catalogItems().map((x) => ({ name: x.name, priority: 1 }))
+    ...creatures().map((x) => ({ name: x.name, priority: 0, quality: entryQuality(x) })),
+    ...allRecipes().map((x) => ({ name: x.name, priority: 0, quality: entryQuality(x) })),
+    ...flowers().map((x) => ({ name: x.name, priority: 0, quality: entryQuality(x) })),
+    ...crops().map((x) => ({ name: x.name, priority: 0, quality: entryQuality(x) })),
+    ...neighbors().map((x) => ({ name: x.name, priority: 0, quality: "" })),
+    ...catalogItems().map((x) => ({ name: x.name, priority: 1, quality: entryQuality(x) }))
   ]
-  return suggestCodexNames(query, candidates, { limit })
+  const names = suggestCodexNames(query, candidates, { limit })
+  return withQuality ? attachSuggestionQuality(names, candidates) : names
 }
 
 /** 菜谱未命中时的错别字建议（覆盖菜名与常见食材名） */
-export function suggestRecipes(query, { limit = 5 } = {}) {
+export function suggestRecipes(query, { limit = 5, withQuality = false } = {}) {
   const candidates = [
-    ...allRecipes().map((x) => ({ name: x.name, priority: 0 })),
-    ...crops().map((x) => ({ name: x.name, priority: 1 }))
+    ...allRecipes().map((x) => ({ name: x.name, priority: 0, quality: entryQuality(x) })),
+    ...crops().map((x) => ({ name: x.name, priority: 1, quality: entryQuality(x) }))
   ]
-  return suggestCodexNames(query, candidates, { limit })
+  const names = suggestCodexNames(query, candidates, { limit })
+  return withQuality ? attachSuggestionQuality(names, candidates) : names
 }
 
 /** 星屿未命中时的错别字建议 */

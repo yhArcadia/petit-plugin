@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 16:17:00
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:34:56
+ * @LastEditTime: 2026-12-27 18:14:46
  * @FilePath: /petit-plugin/src/codex/aliases.js
  * @Description: 图鉴口语别名表与关键词归一化
  * 
@@ -57,10 +57,12 @@ export const CODEX_ALIASES = Object.freeze({
   贝尔: "热贝尔",
   蕾娜: "纳蕾娜",
 
-  // 常见生物 / 花卉口语
+  // 常见生物 / 花卉口语与高频错字
   鲩鱼: "草鱼",
   牵牛花: "矮牵牛",
   马齿苋: "大花马齿苋",
+  马齿笕: "大花马齿苋",
+  大花马齿笕: "大花马齿苋",
 
   // 星屿区域简称
   禾夏: "禾夏H83区",
@@ -79,7 +81,7 @@ const NORMALIZED_ALIASES = new Map(
 )
 
 /**
- * 解析口语别名
+ * 解析口语别名与高频形近错字（如 马齿笕 -> 马齿苋 / 白马齿笕 -> 白大花马齿苋）
  * @returns {{ raw: string, canonical: string, aliased: boolean }}
  */
 export function resolveCodexAlias(input) {
@@ -88,6 +90,15 @@ export function resolveCodexAlias(input) {
   const hit = key ? NORMALIZED_ALIASES.get(key) : null
   if (hit && normalizeCodexKey(hit) !== key) {
     return { raw, canonical: hit, aliased: true }
+  }
+  if (raw.includes("马齿笕") || (raw.includes("马齿苋") && !raw.includes("大花马齿苋"))) {
+    let fixed = raw.replace(/马齿笕/g, "马齿苋")
+    if (fixed.endsWith("马齿苋") && !fixed.endsWith("大花马齿苋")) {
+      fixed = fixed.replace(/马齿苋$/, "大花马齿苋")
+    }
+    if (normalizeCodexKey(fixed) !== key) {
+      return { raw, canonical: fixed, aliased: true }
+    }
   }
   return { raw, canonical: raw, aliased: false }
 }

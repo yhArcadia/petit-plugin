@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-21 22:12:13
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:00:42
+ * @LastEditTime: 2026-12-27 18:17:18
  * @FilePath: /petit-plugin/tests/codex.test.mjs
  * @Description: 图鉴数据索引单元测试
  * 
@@ -178,6 +178,19 @@ test("lookupByType distinguishes exact, unique fuzzy, and multi-candidate matche
   assert.equal(aliasedMulti.aliased, true)
   assert.ok(aliasedMulti.total >= 6)
 
+  const portulacaTypo = lookupByType("flower", "马齿笕")
+  assert.equal(portulacaTypo?.mode, "multiple")
+  assert.equal(portulacaTypo.canonical, "大花马齿苋")
+  assert.ok(portulacaTypo.total >= 6)
+
+  const whitePortulacaTypo = lookupByType("flower", "白大花马齿笕")
+  assert.equal(whitePortulacaTypo?.mode, "exact")
+  assert.equal(whitePortulacaTypo.entry.name, "白大花马齿苋")
+
+  const shortPortulacaTypo = lookupByType("flower", "白马齿笕")
+  assert.equal(shortPortulacaTypo?.mode, "exact")
+  assert.equal(shortPortulacaTypo.entry.name, "白大花马齿苋")
+
   const capped = lookupByType("creature", "虾", { limit: 24 })
   assert.equal(capped?.mode, "multiple")
   assert.ok(capped.total > 24)
@@ -340,10 +353,14 @@ test("typo suggestions use zero-dependency pinyin + edit distance without noisy 
   assert.deepEqual(suggestAny("不存在的东西"), [])
   assert.deepEqual(suggestAny("囧"), [])
 
-  // emptyCard 正确渲染「你可能想找」建议胶囊
-  const html = emptyCard({ title: "没有找到「烈火罗罗」", suggestions: ["烈火萝萝"] })
+  // emptyCard 正确渲染「你可能想找」建议胶囊，并按稀有度着色
+  const sugWithQ = suggestByType("flower", "冰林花", { withQuality: true })
+  assert.ok(sugWithQ.some((s) => s.name === "白冰凌花" && s.quality === "C"))
+  assert.ok(sugWithQ.some((s) => s.name === "奶桃冰凌花" && s.quality === "B"))
+  const html = emptyCard({ title: "没有找到「冰林花」", suggestions: sugWithQ })
   assert.match(html, /你可能想找/)
-  assert.match(html, /烈火萝萝/)
+  assert.match(html, /background:#d1cfc2;color:#5a4732">白冰凌花<\/span>/)
+  assert.match(html, /background:#83b4ba;color:#faf8ea">奶桃冰凌花<\/span>/)
 })
 
 test("lookupIsland resolves region aliases and returns multiple candidates on ambiguous query", () => {

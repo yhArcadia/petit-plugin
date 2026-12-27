@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:56:39
+ * @LastEditTime: 2026-12-27 18:16:15
  * @FilePath: /petit-plugin/apps/codex.js
  * @Description: 
  * 
@@ -152,7 +152,7 @@ export class Codex extends PlanetApp {
       label: "图鉴匹配",
       notFoundTitle: `没有找到「${q}」`,
       notFoundHint: "换个名字试试，或者发 p家具列表 / p生物列表 浏览全部。",
-      getSuggestions: () => suggestAny(q)
+      getSuggestions: () => suggestAny(q, { withQuality: true })
     })
   }
 
@@ -165,7 +165,7 @@ export class Codex extends PlanetApp {
       label: "物品匹配",
       notFoundTitle: `没有找到物品「${q}」`,
       notFoundHint: "试试 p物品列表 / p家具列表 浏览全部。",
-      getSuggestions: () => suggestByType("catalog", q)
+      getSuggestions: () => suggestByType("catalog", q, { withQuality: true })
     })
   }
 
@@ -178,7 +178,7 @@ export class Codex extends PlanetApp {
       label: "家具匹配",
       notFoundTitle: `没有找到家具「${q}」`,
       notFoundHint: "试试 p家具列表 看全部家具。",
-      getSuggestions: () => suggestByType("catalog", q, { categories: ["家具"] })
+      getSuggestions: () => suggestByType("catalog", q, { categories: ["家具"], withQuality: true })
     })
   }
 
@@ -191,7 +191,7 @@ export class Codex extends PlanetApp {
       label: "生物匹配",
       notFoundTitle: `没有找到生物「${q}」`,
       notFoundHint: "试试 p生物列表 / p海洋生物列表 看全部生物。",
-      getSuggestions: () => suggestByType("creature", q)
+      getSuggestions: () => suggestByType("creature", q, { withQuality: true })
     })
   }
 
@@ -207,7 +207,7 @@ export class Codex extends PlanetApp {
       label: `${kind}匹配`,
       notFoundTitle: `没有找到${kind}「${q}」`,
       notFoundHint: "试试 p服饰列表 / p发型列表 看全部。",
-      getSuggestions: () => suggestByType("catalog", q, { categories })
+      getSuggestions: () => suggestByType("catalog", q, { categories, withQuality: true })
     })
   }
 
@@ -219,7 +219,7 @@ export class Codex extends PlanetApp {
       label: "作物匹配",
       notFoundTitle: `没有找到作物「${q}」`,
       notFoundHint: "试试 p作物列表 看全部作物。",
-      getSuggestions: () => suggestByType("crop", q)
+      getSuggestions: () => suggestByType("crop", q, { withQuality: true })
     })
   }
 
@@ -231,7 +231,7 @@ export class Codex extends PlanetApp {
       label: "花卉匹配",
       notFoundTitle: `没有找到花卉「${q}」`,
       notFoundHint: "试试 p花卉列表 看全部花种。",
-      getSuggestions: () => suggestByType("flower", q)
+      getSuggestions: () => suggestByType("flower", q, { withQuality: true })
     })
   }
 
@@ -244,7 +244,7 @@ export class Codex extends PlanetApp {
         e,
         `没有找到「${q}」相关的菜谱`,
         "支持菜名、食材/分类（如 番茄 / 草鱼 / 蔬菜类）与品质组合（如 p菜谱 金 草莓、p菜谱 紫·小麦、p菜谱 金色材料）。",
-        suggestRecipes(q)
+        suggestRecipes(q, { withQuality: true })
       )
     }
     if (res.mode === "conflict") {

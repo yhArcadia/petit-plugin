@@ -2,12 +2,13 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-21 19:13:50
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:55:19
+ * @LastEditTime: 2026-12-27 18:16:26
  * @FilePath: /petit-plugin/src/app/base.js
  * @Description: 
  * 
  * Copyright (c) 2026 by wq154, All Rights Reserved. 
  */
+
 import plugin from "../../../../lib/plugins/plugin.js"
 import { getCfg } from "../config/config.js"
 import { shoot, cacheGet, cacheSet } from "../render/shoot.js"
@@ -108,9 +109,10 @@ export class PlanetApp extends plugin {
 
   /** 空结果卡 */
   async sendEmpty(e, title, message, suggestions = [], text = "") {
+    const names = (suggestions || []).map((s) => (typeof s === "string" ? s : s?.name)).filter(Boolean)
     return this.sendCard(e, emptyCard({ title, message, suggestions }), {
       tag: "empty",
-      text: text || `${title}${suggestions.length ? `\n你可能想找：${suggestions.join(" / ")}` : ""}`
+      text: text || `${title}${names.length ? `\n你可能想找：${names.join(" / ")}` : ""}`
     })
   }
 }
