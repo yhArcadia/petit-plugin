@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 00:20:08
+ * @LastEditTime: 2026-12-27 17:00:25
  * @FilePath: /petit-plugin/tests/transform.test.mjs
  * @Description: 
  * 
@@ -21,6 +21,8 @@ import {
   dedupeShopGroups,
   paginateGroups
 } from "../src/site/transform.js"
+import { shopText, shopStarCodesText } from "../src/render/communityCard.js"
+import { Community } from "../apps/community.js"
 import { HELP_SECTIONS } from "../src/helpSections.js"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
@@ -121,4 +123,93 @@ test("HELP_SECTIONS covers core commands without duplicate entries", () => {
   assert.ok(cmds.some((c) => c.includes("p服饰")))
   assert.ok(cmds.some((c) => c.includes("p寄售 / p求购 [物品]")))
   assert.ok(cmds.some((c) => c.includes("解绑星空码")))
+})
+
+test("shopStarCodesText formats deduplicated copyable codes and shopText preserves pageHint", () => {
+  const groups = [
+    { code: "vvd7madj", author: "小星", items: [{ name: "台灯" }, { name: "沙发" }] },
+    { code: "VVD7MADJ", author: "重复", items: [{ name: "花盆" }] },
+    { code: "未知", author: "忽略", items: [{ name: "无效" }] },
+    { code: "AB12CD34", author: "", items: [{ name: "餐桌" }] }
+  ]
+  const txt = shopStarCodesText(groups, { page: 1, totalPages: 3, kw: "灯" })
+  assert.match(txt, /本页星空码（共 2 个 · 第 1\/3 页 · 筛选「灯」）/)
+  assert.match(txt, /^VVD7MADJ　小星 · 2 件$/m)
+  assert.match(txt, /^AB12CD34　1 件$/m)
+  assert.match(txt, /翻页：p社区商店 2 灯/)
+  assert.doesNotMatch(txt, /未知/)
+
+  assert.equal(shopStarCodesText([{ code: "未知", items: [] }]), "")
+
+  const fallback = shopText(groups.slice(0, 1), "第 1/2 页　翻页：p社区商店 <页码>")
+  assert.match(fallback, /第 1\/2 页　翻页：p社区商店 <页码>/)
+})
+
+test("communityShop sends copyable star codes after image (quoting card on non-QBot, skipping on text fallback)", async () => {
+  const sampleGoods = [
+    { star_code: "VVD7MADJ", author_name: "小星", item_name: "复古台灯", item_count: 1 },
+    { star_code: "AB12CD34", author_name: "月月", item_name: "编织地毯", item_count: 1 }
+  ]
+
+  const prevSegment = globalThis.segment
+  globalThis.segment = {
+    image: (buf) => ({ type: "image", buf }),
+    reply: (id) => ({ type: "reply", id })
+  }
+
+  try {
+    // 1) 非 QQBot 出图成功：引用图卡 message_id 附发纯文本星空码
+    const comm = new Community()
+    comm.officialGoods = async () => sampleGoods
+    comm.sendCard = async (e, html, opts) => {
+      assert.match(html, /VVD7MADJ/)
+      const sent = await e.reply({ type: "image" })
+      await opts.onImageSent?.(sent)
+      return sent
+    }
+    const replies = []
+    await comm.communityShop({
+      msg: "p社区商店",
+      reply: async (msg) => {
+        replies.push(msg)
+        return { message_id: "img-101" }
+      }
+    })
+    assert.equal(replies.length, 2)
+    assert.equal(replies[0].type, "image")
+    assert.ok(Array.isArray(replies[1]))
+    assert.deepEqual(replies[1][0], { type: "reply", id: "img-101" })
+    assert.match(replies[1][1], /VVD7MADJ　小星 · 1 件/)
+    assert.match(replies[1][1], /AB12CD34　月月 · 1 件/)
+
+    // 2) 官方 QQBot 出图成功：附发纯文本星空码但不带 segment.reply
+    const qbotReplies = []
+    await comm.communityShop({
+      msg: "p社区商店",
+      bot: { adapter: { name: "QQBot" } },
+      reply: async (msg) => {
+        qbotReplies.push(msg)
+        return { message_id: "qbot-1" }
+      }
+    })
+    assert.equal(qbotReplies.length, 2)
+    assert.equal(typeof qbotReplies[1], "string")
+    assert.match(qbotReplies[1], /VVD7MADJ/)
+
+    // 3) 截图降级为纯文本时：不再重复附发星空码消息
+    comm.sendCard = async (e, _html, opts) => e.reply(opts.text)
+    const fallbackReplies = []
+    await comm.communityShop({
+      msg: "p社区商店",
+      reply: async (msg) => {
+        fallbackReplies.push(msg)
+        return { message_id: "txt-1" }
+      }
+    })
+    assert.equal(fallbackReplies.length, 1)
+    assert.match(fallbackReplies[0], /【格连商店】/)
+  } finally {
+    if (prevSegment === undefined) delete globalThis.segment
+    else globalThis.segment = prevSegment
+  }
 })

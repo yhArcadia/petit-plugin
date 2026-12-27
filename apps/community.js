@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:33:45
+ * @LastEditTime: 2026-12-27 16:54:56
  * @FilePath: /petit-plugin/apps/community.js
  * @Description: 
  * 
@@ -10,7 +10,7 @@
  */
 
 import { PlanetApp, rule, PREFIX } from "../src/app/base.js"
-import { priceCard, rankCard, activityCard, communityText, priceRankText, shopText, shopGalleryCard } from "../src/render/communityCard.js"
+import { priceCard, rankCard, activityCard, communityText, priceRankText, shopText, shopGalleryCard, shopStarCodesText } from "../src/render/communityCard.js"
 import { marketPriceCard, marketText, myMarketCard, myMarketText } from "../src/render/marketCard.js"
 import { vegetablePrices, shopItems, rankings, activities, wantedItems, consignmentItems } from "../src/site/api.js"
 import {
@@ -30,7 +30,7 @@ import { getHygToken, fetchMarketHomeForAccount, fetchGoodsList } from "../src/m
 import { resolveHygAccount, boundRecord } from "../src/mys/context.js"
 import { parseQueryTarget, resolveTargetSelfIdentity, resolveTargetAccount } from "../src/mys/target.js"
 import { log } from "../src/utils/logger.js"
-import { EMOJI, setMsgEmojiLike } from "../src/utils/message.js"
+import { EMOJI, setMsgEmojiLike, extractMessageIds } from "../src/utils/message.js"
 import { canQueryOthers, othersDeniedMessage } from "../src/utils/permission.js"
 
 /**
@@ -476,30 +476,30 @@ export class Community extends PlanetApp {
     const total = groups.reduce((n, g) => n + g.items.length, 0)
     const pageHint = pages.length > 1 ? `第 ${page}/${pages.length} 页　翻页：p社区商店 <页码>${kw ? ` ${kw}` : ""}` : ""
 
-    // 官方 QQBot 出图，其余发合并转发文本
-    if (isQBot(e)) {
-      const card = shopGalleryCard(pageGroups, {
-        total,
-        pageTotal,
-        pageHint
-      })
-      return this.sendCard(e, card, { tag: "shop-gallery", text: shopText(pageGroups, pageHint) })
-    }
-
-    const nodes = []
-    for (const g of pageGroups) {
-      nodes.push(`${g.code}${g.author ? `　${g.author}` : ""}　${g.items.length} 件`)
-      for (const i of g.items) nodes.push(`${i.name}${i.count > 1 ? ` ×${i.count}` : ""}`)
-    }
-    nodes.push(pageHint || "数据来自星谷社区玩家提交，交易请在游戏内完成")
-
-    try {
-      const { default: common } = await import("../../../lib/common/common.js")
-      return await e.reply(await common.makeForwardMsg(e, nodes, "社区格连商店"), false)
-    } catch (err) {
-      log.e(`社区商店转发失败，改发文本：${err?.message || err}`)
-      return e.reply(shopText(pageGroups, pageHint), false, { at: false })
-    }
+    // 全适配器统一出商品图卡，出图成功后附发可复制纯文本星空码（优先引用图卡消息）
+    const card = shopGalleryCard(pageGroups, {
+      total,
+      pageTotal,
+      pageHint
+    })
+    const codesText = shopStarCodesText(pageGroups, { page, totalPages: pages.length, kw })
+    return this.sendCard(e, card, {
+      tag: "shop-gallery",
+      text: shopText(pageGroups, pageHint),
+      onImageSent: async (sent) => {
+        if (!codesText) return
+        const imgMsgId = extractMessageIds(sent)[0]
+        if (!isQBot(e) && imgMsgId && typeof globalThis.segment?.reply === "function") {
+          try {
+            await e.reply([globalThis.segment.reply(imgMsgId), codesText], false, { at: false })
+            return
+          } catch (err) {
+            log.d(`社区商店星空码引用回复失败，改发普通文本：${err?.message || err}`)
+          }
+        }
+        await e.reply(codesText, false, { at: false })
+      }
+    })
   }
 
   async ranking(e) {

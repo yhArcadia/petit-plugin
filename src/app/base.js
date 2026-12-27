@@ -1,3 +1,13 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-21 19:13:50
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 16:55:19
+ * @FilePath: /petit-plugin/src/app/base.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
 import plugin from "../../../../lib/plugins/plugin.js"
 import { getCfg } from "../config/config.js"
 import { shoot, cacheGet, cacheSet } from "../render/shoot.js"
@@ -77,7 +87,15 @@ export class PlanetApp extends plugin {
           if (r.ok) buf = r.buffer
         }
         if (buf && globalThis.segment?.image) {
-          return await e.reply(globalThis.segment.image(buf), Boolean(opts.quote))
+          const res = await e.reply(globalThis.segment.image(buf), Boolean(opts.quote))
+          if (typeof opts.onImageSent === "function") {
+            try {
+              await opts.onImageSent(res)
+            } catch (err) {
+              log.w(`卡片后续回调失败：${err?.message || err}`)
+            }
+          }
+          return res
         }
       } catch (err) {
         log.e(`卡片发送失败：${err?.message || err}`)

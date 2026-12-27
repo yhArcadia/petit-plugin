@@ -1,3 +1,14 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-26 01:23:27
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 17:00:09
+ * @FilePath: /petit-plugin/src/render/communityCard.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import { shell, esc, suiqianIcon } from "./theme.js"
 import { siteUrl } from "../site/api.js"
 
@@ -568,13 +579,44 @@ const GALLERY_CSS = `
 `
 
 /** 商店纯文本，星空码独占一行 */
-export function shopText(groups = []) {
+export function shopText(groups = [], pageHint = "") {
   const lines = ["【格连商店】"]
   for (const g of groups) {
     lines.push("", `${g.code}${g.author ? `　${g.author}` : ""}　${g.items.length} 件`)
     for (const i of g.items) lines.push(`  ${i.name}${i.count > 1 ? ` ×${i.count}` : ""}`)
   }
-  lines.push("", "数据来自星谷社区玩家提交，交易请在游戏内完成")
+  lines.push("", pageHint || "数据来自星谷社区玩家提交，交易请在游戏内完成")
+  return lines.join("\n")
+}
+
+/** 社区商店出图后附发的可复制纯文本星空码清单（按大写去重） */
+export function shopStarCodesText(groups = [], { page = 1, totalPages = 1, kw = "" } = {}) {
+  const seen = new Set()
+  const rows = []
+  for (const g of groups || []) {
+    const raw = String(g?.code || "").trim()
+    const key = raw.toUpperCase()
+    if (!key || key === "未知" || seen.has(key)) continue
+    seen.add(key)
+    const author = String(g?.author || "").trim()
+    const count = Array.isArray(g?.items) ? g.items.length : 0
+    rows.push({ code: key, author, count })
+  }
+  if (!rows.length) return ""
+
+  const meta = [`共 ${rows.length} 个`]
+  if (totalPages > 1) meta.push(`第 ${page}/${totalPages} 页`)
+  if (kw) meta.push(`筛选「${kw}」`)
+
+  const lines = [`📋 本页星空码（${meta.join(" · ")}）`]
+  for (const r of rows) {
+    const detail = [r.author, r.count ? `${r.count} 件` : ""].filter(Boolean).join(" · ")
+    lines.push(detail ? `${r.code}　${detail}` : r.code)
+  }
+  if (totalPages > 1) {
+    const next = page < totalPages ? page + 1 : 1
+    lines.push(`翻页：p社区商店 ${next}${kw ? ` ${kw}` : ""}`)
+  }
   return lines.join("\n")
 }
 
