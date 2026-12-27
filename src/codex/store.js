@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:08:16
+ * @LastEditTime: 2026-12-27 17:46:27
  * @FilePath: /petit-plugin/src/codex/store.js
  * @Description: 
  * 
@@ -39,6 +39,7 @@ import {
 } from "../maapetit/store.js"
 import { log } from "../utils/logger.js"
 import { normalizeCodexKey as norm, resolveCodexAlias } from "./aliases.js"
+import { buildRecipeContext, queryRecipes } from "./recipeQuery.js"
 export const CODEX_SEED_DIR = path.join(pluginRoot, "resources", "codex")
 export const CODEX_SYNC_DIR = path.join(pluginRoot, "data", "codex-sync")
 
@@ -104,6 +105,7 @@ let recipeIndex = null
 let neighborIndex = null
 let flowerIndex = null
 let cropIndex = null
+let recipeQueryCtx = null
 let indexMpSig = ""
 
 function mpSignature() {
@@ -113,9 +115,22 @@ function mpSignature() {
 function ensureMpFresh() {
   const sig = mpSignature()
   if (indexMpSig !== sig) {
-    creatureIndex = recipeIndex = neighborIndex = flowerIndex = cropIndex = null
+    creatureIndex = recipeIndex = neighborIndex = flowerIndex = cropIndex = recipeQueryCtx = null
     indexMpSig = sig
   }
+}
+
+export function getRecipeContext() {
+  ensureMpFresh()
+  if (!recipeQueryCtx) {
+    recipeQueryCtx = buildRecipeContext({
+      recipes: allRecipes(),
+      crops: crops(),
+      creatures: creatures(),
+      flowers: flowers()
+    })
+  }
+  return recipeQueryCtx
 }
 
 function catalogIconMap() {
@@ -395,46 +410,13 @@ export function lookupAny(query, { limit = 24 } = {}) {
 }
 
 /**
- * 菜谱查找：精确菜名 > 菜名包含 + 食材反查合并去重
- *   - 精确同名或唯一命中 → mode: "exact" | "fuzzy"
- *   - 多条命中 → mode: "multiple"（reason: "name" | "ingredient" | "mixed"）
+ * 菜谱查找：精确菜名 > 菜名包含 + 食材双向分类树 + 品质组合反查与分页
+ *   - conflict → `{ mode: "conflict", message, qualities }`
+ *   - exact / fuzzy → `{ mode, entry, ... }`
+ *   - multiple → `{ mode: "multiple", reason, matches, total, page, pageCmd, ... }`
  */
-export function lookupRecipes(query, { limit = 60 } = {}) {
-  const { raw, canonical, aliased } = resolveCodexAlias(query)
-  const q = norm(canonical)
-  if (!q) return null
-
-  const all = allRecipes()
-  const exact = all.find((r) => norm(r.name) === q)
-  if (exact) return { mode: "exact", entry: exact, query: raw, canonical, aliased }
-
-  const byName = all.filter((r) => norm(r.name).includes(q))
-  const byIng = all.filter((r) =>
-    (r.ingredients || []).some((i) => (i.names || []).some((n) => norm(n).includes(q)))
-  )
-
-  const seen = new Set()
-  const merged = []
-  for (const r of [...byName, ...byIng]) {
-    const k = norm(r.name)
-    if (!k || seen.has(k)) continue
-    seen.add(k)
-    merged.push(r)
-  }
-  if (!merged.length) return null
-  if (merged.length === 1) {
-    return { mode: "fuzzy", entry: merged[0], query: raw, canonical, aliased }
-  }
-  const reason = byName.length && byIng.length ? "mixed" : byName.length ? "name" : "ingredient"
-  return {
-    mode: "multiple",
-    reason,
-    matches: merged.slice(0, limit),
-    total: merged.length,
-    query: raw,
-    canonical,
-    aliased
-  }
+export function lookupRecipes(query, { limit = 200 } = {}) {
+  return queryRecipes(query, getRecipeContext(), { limit })
 }
 
 function matchInGroups(groups, q) {
@@ -601,7 +583,7 @@ export function findIslandsBySpecialty(query) {
 
 export function reload() {
   cache.clear()
-  catalogIndex = catalogIcons = creatureIndex = recipeIndex = neighborIndex = flowerIndex = cropIndex = null
+  catalogIndex = catalogIcons = creatureIndex = recipeIndex = neighborIndex = flowerIndex = cropIndex = recipeQueryCtx = null
   indexMpSig = ""
 }
 

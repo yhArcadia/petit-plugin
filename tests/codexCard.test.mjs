@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:37:15
+ * @LastEditTime: 2026-12-27 17:47:37
  * @FilePath: /petit-plugin/tests/codexCard.test.mjs
  * @Description: 图鉴卡片渲染单元测试
  * 
@@ -93,6 +93,42 @@ test("recipe detail uses readable dark foreground on white-quality ingredients",
   assert.ok(hit)
   const html = codexDetail("recipe", hit.entry, extraFields("recipe", hit.entry))
   assert.match(html, /background:#d1cfc2;color:#5a4732;text-shadow:none/)
+})
+
+test("recipe detail places ingredients above 2-column prioritized attributes and renders formula in candidate cards", () => {
+  const hit = findByType("recipe", "梦幻海岸虾鱼筵")
+  assert.ok(hit)
+  const html = codexDetail("recipe", hit.entry, extraFields("recipe", hit.entry))
+  const ingPos = html.indexOf('<div class="sec-title">所需食材</div>')
+  const kvPos = html.indexOf('<div class="kvs kvs-2col">')
+  assert.ok(ingPos > 0 && kvPos > 0 && ingPos < kvPos, "所需食材应位于两栏属性区块上方")
+  assert.match(html, /class="qtag">金<\/span>/)
+  const staminaPos = html.indexOf("恢复力气")
+  const cookerPos = html.indexOf("厨具")
+  assert.ok(staminaPos > 0 && cookerPos > 0 && staminaPos < cookerPos, "恢复力气应优先展示在厨具之前")
+
+  const listHtml = codexList({
+    title: "用到「金色·草莓」的菜谱",
+    subtitle: "共 5 道",
+    items: [hit.entry],
+    type: "recipe",
+    page: 1,
+    pageSize: 20,
+    pageCmd: "p菜谱 金 草莓",
+    showFormula: true
+  })
+  assert.match(listHtml, /class="it has-formula"/)
+  assert.match(listHtml, /class="formula"/)
+  assert.match(listHtml, /class="f-ing is-gold">金·虾类<\/span>/)
+
+  const candText = codexCandidatesText({
+    title: "用到「金色·草莓」的菜谱",
+    items: [hit.entry],
+    type: "recipe",
+    total: 1,
+    cmdPrefix: "p菜谱"
+  })
+  assert.match(candText, /梦幻海岸虾鱼筵（金·虾类 \+ 鱼类 \+ 蔬菜类 \+ 蘑菇）/)
 })
 
 test("codexText uses Chinese labels, MaaPetit extra fields, and crossbreed routes", () => {

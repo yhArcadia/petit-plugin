@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-21 22:12:13
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:11:41
+ * @LastEditTime: 2026-12-27 17:47:26
  * @FilePath: /petit-plugin/tests/codex.test.mjs
  * @Description: 图鉴数据索引单元测试
  * 
@@ -221,6 +221,96 @@ test("lookupRecipes returns detail for exact match and merged candidate list for
   assert.equal(fruits?.mode, "multiple")
   assert.equal(fruits.reason, "ingredient")
   assert.ok(fruits.total > 24)
+})
+
+test("lookupRecipes supports bidirectional ingredient taxonomy, crop varieties, quality combos, pagination, and conflict hints", () => {
+  // 向上分类树：草鱼 -> 淡水鱼 -> 鱼类 -> 荤菜；番茄 -> 红色蔬菜 -> 蔬菜类 -> 素食
+  const grassCarp = lookupRecipes("草鱼")
+  assert.equal(grassCarp?.mode, "multiple")
+  assert.equal(grassCarp.reason, "ingredient")
+  assert.ok(grassCarp.total >= 20)
+  assert.ok(grassCarp.matches.some((r) => r.name === "汤汁番茄鱼"))
+
+  const redVeg = lookupRecipes("红色蔬菜")
+  assert.equal(redVeg?.mode, "multiple")
+  assert.ok(redVeg.total >= 20)
+  // 分类节点应优先命中直接需要「红色蔬菜」或子食材（番茄/辣椒）的菜谱
+  assert.ok(
+    (redVeg.matches[0].ingredients || []).some((i) => (i.names || []).some((n) => n.includes("红色蔬菜"))),
+    "直接要求红色蔬菜的菜谱应排在最前"
+  )
+
+  // 非普通作物品种自动映射（奇异小麦 -> 紫色·小麦；梦幻果王草莓 -> 金色·草莓）
+  const oddWheat = lookupRecipes("奇异小麦")
+  assert.equal(oddWheat?.mode, "multiple")
+  assert.equal(oddWheat.reason, "combo")
+  assert.equal(oddWheat.quality, "purple")
+  assert.equal(oddWheat.ingredient, "小麦")
+  assert.match(oddWheat.varietyNote, /奇异小麦.*紫色·小麦/)
+
+  const dreamStrawberry = lookupRecipes("梦幻果王草莓")
+  assert.equal(dreamStrawberry?.mode, "multiple")
+  assert.equal(dreamStrawberry.quality, "gold")
+  assert.equal(dreamStrawberry.ingredient, "草莓")
+
+  // 材料品质组合反查与翻页
+  const goldStrawberry = lookupRecipes("金 草莓")
+  assert.equal(goldStrawberry?.mode, "multiple")
+  assert.equal(goldStrawberry.reason, "combo")
+  assert.equal(goldStrawberry.quality, "gold")
+  assert.equal(goldStrawberry.total, dreamStrawberry.total)
+
+  const purpleWheat = lookupRecipes("紫·小麦")
+  assert.equal(purpleWheat?.mode, "multiple")
+  assert.equal(purpleWheat.quality, "purple")
+  assert.equal(purpleWheat.ingredient, "小麦")
+  assert.equal(purpleWheat.total, oddWheat.total)
+
+  const goldMat = lookupRecipes("金色材料")
+  assert.equal(goldMat?.mode, "multiple")
+  assert.equal(goldMat.reason, "quality")
+  assert.equal(goldMat.quality, "gold")
+  assert.ok(goldMat.total >= 15)
+
+  const purplePage2 = lookupRecipes("紫 2")
+  assert.equal(purplePage2?.mode, "multiple")
+  assert.equal(purplePage2.reason, "quality")
+  assert.equal(purplePage2.quality, "purple")
+  assert.equal(purplePage2.page, 2)
+  assert.equal(purplePage2.pageCmd, "p菜谱 紫")
+
+  // 真实菜名 / 食材名防误切
+  assert.equal(lookupRecipes("蓝莓桃包")?.mode, "exact")
+  assert.equal(lookupRecipes("梦幻金玉满堂饭")?.mode, "exact")
+
+  const blueberry = lookupRecipes("蓝莓")
+  assert.equal(blueberry?.mode, "multiple")
+  assert.equal(blueberry.quality, null)
+  assert.equal(blueberry.ingredient, "蓝莓")
+
+  const jinyu = lookupRecipes("金玉")
+  assert.equal(jinyu?.mode, "multiple")
+  assert.equal(jinyu.reason, "name")
+  assert.equal(jinyu.quality, null)
+
+  const violet = lookupRecipes("紫罗兰")
+  assert.equal(violet?.mode, "multiple")
+  assert.equal(violet.quality, null)
+
+  // 品质冲突提示
+  const conflict1 = lookupRecipes("金 紫 草莓")
+  assert.equal(conflict1?.mode, "conflict")
+  assert.match(conflict1.message, /金色.*紫色/)
+
+  const conflict2 = lookupRecipes("金 奇异小麦")
+  assert.equal(conflict2?.mode, "conflict")
+  assert.match(conflict2.message, /奇异小麦/)
+
+  // 同品质不冲突
+  const sameQ = lookupRecipes("紫 奇异小麦")
+  assert.equal(sameQ?.mode, "multiple")
+  assert.equal(sameQ.quality, "purple")
+  assert.equal(sameQ.ingredient, "小麦")
 })
 
 test("lookupIsland resolves region aliases and returns multiple candidates on ambiguous query", () => {

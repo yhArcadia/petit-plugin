@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:35:55
+ * @LastEditTime: 2026-12-27 17:47:12
  * @FilePath: /petit-plugin/src/render/codexCard.js
  * @Description: 
  * 
@@ -10,6 +10,7 @@
  */
 
 import { shell, esc, paragraphs } from "./theme.js"
+import { normalizeIngredientQuality } from "../codex/recipeQuery.js"
 
 /** 图鉴卡片。支持物品 / 生物 / 菜谱 / 友邻 / 花卉 / 作物。 */
 
@@ -134,6 +135,36 @@ const DETAIL_CSS = `
   background:currentColor;
   opacity:.78;
 }
+.ing .it .qtag{
+  font-size:21px;
+  font-weight:800;
+  padding:2px 10px;
+  border-radius:var(--pp-r-pill);
+  background:rgba(53,46,42,.22);
+  color:currentColor;
+  line-height:1.25;
+}
+.kvs.kvs-2col{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  column-gap:32px;
+  padding:12px 30px;
+}
+.kvs.kvs-2col .kv{
+  gap:16px;
+  padding:15px 0;
+  font-size:28px;
+  line-height:1.5;
+  border-bottom:2px dotted var(--pp-divider-dot);
+}
+.kvs.kvs-2col .kv .k{
+  flex:0 0 132px;
+  font-size:25px;
+}
+.kvs.kvs-2col .kv.kv-wide{
+  grid-column:1 / -1;
+}
+.kvs.kvs-2col .kv:last-child{border-bottom:none}
 .cb-list{display:flex;flex-direction:column;gap:12px;margin-top:4px}
 .cb-row{
   display:flex;
@@ -224,6 +255,42 @@ const LIST_CSS = `
   display:inline-block;
   box-shadow:inset 0 0 0 2px rgba(255,255,255,.45);
 }
+.it.has-formula{
+  align-items:flex-start;
+  padding:16px 18px;
+}
+.it .formula{
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 7px;
+  margin-top:10px;
+}
+.it .f-ing{
+  display:inline-flex;
+  align-items:center;
+  padding:3px 11px;
+  border-radius:var(--pp-r-pill);
+  background:var(--pp-paper-base);
+  color:var(--pp-ink-1);
+  font-size:20px;
+  font-weight:700;
+  line-height:1.3;
+  white-space:nowrap;
+}
+.it .f-ing.is-purple{
+  background:#9f84a6;
+  color:#faf8ea;
+}
+.it .f-ing.is-gold{
+  background:#d3a63c;
+  color:#faf8ea;
+}
+.it .f-plus{
+  font-size:19px;
+  font-weight:700;
+  color:var(--pp-ink-4);
+}
 .list-pager{
   display:inline-flex;
   align-items:center;
@@ -271,9 +338,18 @@ function collectDetailFields(type, entry, extra = {}) {
     push("地区", entry.region); push("栖息地", entry.habitat); push("季节", entry.season)
     push("时间", entry.time); push("天气", entry.weather); push("学名", entry.scientific); push("获取", entry.acquire)
   } else if (type === "recipe") {
-    push("分类", entry.category); push("厨具", entry.cooker)
-    push("恢复力气", entry.stamina ?? entry.strength); push("风味", entry.cuisine)
-    push("标签", (entry.tags || []).join("、")); push("增益", entry.buff)
+    const ef = extra.fields || {}
+    push("恢复力气", entry.stamina ?? entry.strength)
+    const buffVal = entry.buff || ef["Buff"]
+    push("增益", buffVal)
+    push("Buff 概率", ef["Buff 概率"])
+    push("厨具", entry.cooker)
+    push("分类", entry.category)
+    push("解锁等级", ef["解锁等级"])
+    push("解锁方式", ef["解锁方式"])
+    push("解锁来源", ef["解锁来源"])
+    push("风味", entry.cuisine)
+    push("标签", (entry.tags || []).join("、"))
   } else if (type === "neighbor") {
     push("出身", entry.origin); push("生日", entry.birthday); push("职业", entry.job); push("称号", entry.intro_title)
   } else if (type === "flower") {
@@ -292,9 +368,47 @@ function collectDetailFields(type, entry, extra = {}) {
   } else {
     push("分类", entry.category); push("子类", entry.subcategory); push("品质", entry.quality)
   }
-  for (const [k, v] of Object.entries(extra.fields || {})) push(k, v)
+  for (const [k, v] of Object.entries(extra.fields || {})) {
+    if (type === "recipe" && k === "Buff" && seenFields.has("增益")) continue
+    push(k, v)
+  }
   for (const f of entry.details?.facts || []) push(f.label, f.value)
   return fields
+}
+
+function isWideKvField(key, val) {
+  const s = String(val || "")
+  if (s.includes("\n")) return true
+  if (["赠礼反应", "备注", "解锁来源"].includes(key) && s.length > 10) return true
+  return s.length > 15
+}
+
+/** 格式化精简完整配方（纯文本），标出紫/金高品质食材 */
+export function formatRecipeFormulaText(entry) {
+  const ings = entry?.ingredients
+  if (!Array.isArray(ings) || !ings.length) return ""
+  return ings
+    .map((i) => {
+      const name = (i.names || []).join("/") || "—"
+      const tier = normalizeIngredientQuality(i.quality)
+      if (tier === "gold") return `金·${name}`
+      if (tier === "purple") return `紫·${name}`
+      return name
+    })
+    .join(" + ")
+}
+
+function formatRecipeFormulaHtml(entry) {
+  const ings = entry?.ingredients
+  if (!Array.isArray(ings) || !ings.length) return ""
+  const parts = ings.map((i) => {
+    const name = (i.names || []).join("/") || "—"
+    const tier = normalizeIngredientQuality(i.quality)
+    const cls = tier === "gold" ? "f-ing is-gold" : tier === "purple" ? "f-ing is-purple" : "f-ing"
+    const label = tier === "gold" ? `金·${name}` : tier === "purple" ? `紫·${name}` : name
+    return `<span class="${cls}">${esc(label)}</span>`
+  })
+  return `<div class="formula">${parts.join('<span class="f-plus">+</span>')}</div>`
 }
 
 function renderCrossbreedRows(list) {
@@ -324,8 +438,12 @@ export function codexDetail(type, entry, extra = {}) {
 
   const fields = collectDetailFields(type, entry, extra)
 
+  const isTwoCol = type === "recipe"
   const kvHtml = fields
-    .map(([k, v]) => `<div class="kv"><span class="k">${esc(k)}</span><span class="v">${esc(v).replace(/\n/g, "<br>")}</span></div>`)
+    .map(([k, v]) => {
+      const wideCls = isTwoCol && isWideKvField(k, v) ? " kv-wide" : ""
+      return `<div class="kv${wideCls}"><span class="k">${esc(k)}</span><span class="v">${esc(v).replace(/\n/g, "<br>")}</span></div>`
+    })
     .join("")
 
   const ingHtml = type === "recipe" && Array.isArray(entry.ingredients)
@@ -335,7 +453,9 @@ export function codexDetail(type, entry, extra = {}) {
           const bg = q?.color || "#908d80"
           const fg = q?.fg || "#faf8ea"
           const shadow = fg === "#faf8ea" ? "text-shadow:0 1px 1px rgba(53,46,42,.14)" : "text-shadow:none"
-          return `<span class="it" style="background:${bg};color:${fg};${shadow}"><span class="qpip"></span>${esc((i.names || []).join(" / ") || "—")}</span>`
+          const tier = normalizeIngredientQuality(i.quality)
+          const qtag = tier === "gold" ? `<span class="qtag">金</span>` : tier === "purple" ? `<span class="qtag">紫</span>` : `<span class="qpip"></span>`
+          return `<span class="it" style="background:${bg};color:${fg};${shadow}">${qtag}${esc((i.names || []).join(" / ") || "—")}</span>`
         }).join("")}</div></div>`
     : ""
   const cropHtml = type === "crop" && Array.isArray(entry.varieties)
@@ -368,6 +488,8 @@ export function codexDetail(type, entry, extra = {}) {
   const heroQ = qualityInfo(heroRawQ)
   const slotBg = heroQ?.slot || "#e5e2d3"
 
+  const kvBlock = kvHtml ? `<div class="kvs${isTwoCol ? " kvs-2col" : ""}">${kvHtml}</div>` : ""
+
   const body = `
   <div class="main">
     <div class="hero codex-hero">
@@ -384,8 +506,7 @@ export function codexDetail(type, entry, extra = {}) {
         </div>
       </div>
     </div>
-    ${kvHtml ? `<div class="kvs">${kvHtml}</div>` : ""}
-    ${ingHtml}
+    ${type === "recipe" ? `${ingHtml}${kvBlock}` : `${kvBlock}${ingHtml}`}
     ${cropHtml}
     ${cbFromHtml}
     ${cbIntoHtml}
@@ -414,7 +535,8 @@ export function codexList({
   pageSize = 24,
   pageCmd = undefined,
   hint = "",
-  total = undefined
+  total = undefined,
+  showFormula = false
 }) {
   const meta = TYPE_META[type] || TYPE_META.catalog
   const totalCount = Number.isFinite(total) ? total : items.length
@@ -440,7 +562,7 @@ export function codexList({
     } else if (itemType === "neighbor") {
       sub = [it.job, it.origin].filter(Boolean).join(" · ")
     } else if (itemType === "recipe") {
-      sub = [it.category].filter(Boolean).join(" · ")
+      sub = [it.category, showFormula ? it.cooker : ""].filter(Boolean).join(" · ")
     } else {
       sub = [it.category || it.subcategory || it.creatureType, it.quality].filter(Boolean).join(" · ")
     }
@@ -449,9 +571,11 @@ export function codexList({
     }
     const dot = q ? `<span class="qdot" style="background:${q.color}"></span>` : ""
     const subHtml = dot || sub ? `<div class="sub">${dot}${esc(sub)}</div>` : ""
-    return `<div class="it">
+    const formulaHtml = showFormula && itemType === "recipe" ? formatRecipeFormulaHtml(it) : ""
+    const itemCls = formulaHtml ? "it has-formula" : "it"
+    return `<div class="${itemCls}">
       <div class="ic-frame" style="--slot-bg:${slotBg}"><div class="ic">${icon ? `<img src="${icon}" alt="">` : itemMeta.icon}</div></div>
-      <div class="bd"><div class="nm">${esc(it.name)}</div>${subHtml}</div>
+      <div class="bd"><div class="nm">${esc(it.name)}</div>${subHtml}${formulaHtml}</div>
     </div>`
   }).join("")
 
@@ -491,15 +615,35 @@ export function codexList({
 }
 
 /** 候选列表纯文本（兜底） */
-export function codexCandidatesText({ title, items = [], type = "catalog", total = items.length, cmdPrefix = "p图鉴" }) {
-  const lines = [`【${title}】共 ${total} 条匹配：`]
-  for (const it of items.slice(0, 15)) {
+export function codexCandidatesText({
+  title,
+  items = [],
+  type = "catalog",
+  total = items.length,
+  cmdPrefix = "p图鉴",
+  page = 1,
+  pageSize = 15,
+  pageCmd = ""
+}) {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize))
+  const curPage = Math.min(Math.max(1, Math.floor(Number(page) || 1)), totalPages)
+  const slice = pageCmd ? items.slice((curPage - 1) * pageSize, curPage * pageSize) : items.slice(0, 15)
+  const header = totalPages > 1 && pageCmd
+    ? `【${title}】共 ${total} 条匹配（第 ${curPage}/${totalPages} 页）：`
+    : `【${title}】共 ${total} 条匹配：`
+  const lines = [header]
+  for (const it of slice) {
     const itemType = it._codexType || type
     const tag = type === "mixed" ? `[${(TYPE_META[itemType] || TYPE_META.catalog).short}] ` : ""
-    lines.push(`· ${tag}${it.name}`)
+    const formula = itemType === "recipe" ? formatRecipeFormulaText(it) : ""
+    lines.push(`· ${tag}${it.name}${formula ? `（${formula}）` : ""}`)
   }
-  if (total > 15) lines.push(`… 还有 ${total - 15} 条，请输入更精确的名称`)
-  lines.push(`发送「${cmdPrefix} <完整名称>」查看详情。`)
+  if (totalPages > 1 && pageCmd) {
+    lines.push(curPage < totalPages ? `发送「${pageCmd} ${curPage + 1}」翻页，或「${cmdPrefix} <完整名称>」查看详情。` : `已是最后一页，发送「${cmdPrefix} <完整名称>」查看详情。`)
+  } else {
+    if (total > slice.length) lines.push(`… 还有 ${total - slice.length} 条，请输入更精确的名称`)
+    lines.push(`发送「${cmdPrefix} <完整名称>」查看详情。`)
+  }
   return lines.join("\n")
 }
 

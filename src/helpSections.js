@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:14:38
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-26 23:39:52
+ * @LastEditTime: 2026-12-27 17:41:13
  * @FilePath: /petit-plugin/src/helpSections.js
  * @Description: 帮助卡分类内容：只保留常用指令，冷门指令不占版面
  * 
@@ -19,7 +19,7 @@ export const HELP_SECTIONS = [
       { cmd: "p物品 / p服饰 <名>", desc: "品质 / 穿搭 / 获取方式" },
       { cmd: "p花卉 <名>", desc: "杂交路线" },
       { cmd: "p作物 <名>", desc: "品种 / 生长 / 种子获取" },
-      { cmd: "p菜谱 <名>", desc: "详情 / 食材反查" },
+      { cmd: "p菜谱 <名/食材>", desc: "详情 / 食材与品质反查" },
       { cmd: "p友邻 <名>", desc: "档案 / 礼物 / 故事" }
     ]
   },

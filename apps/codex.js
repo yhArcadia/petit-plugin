@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-22 19:10:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:33:06
+ * @LastEditTime: 2026-12-27 17:41:00
  * @FilePath: /petit-plugin/apps/codex.js
  * @Description: 
  * 
@@ -13,6 +13,7 @@ import { codexDetail, codexList, codexText, codexCandidatesText } from "../src/r
 import { codeCard, codeText } from "../src/render/codeCard.js"
 import { extraFields } from "../src/maapetit/store.js"
 import { resolveCodexAlias } from "../src/codex/aliases.js"
+import { QUALITY_LABEL } from "../src/codex/recipeQuery.js"
 import {
   lookupAny, lookupByType, lookupRecipes, lookupIsland, findIslandsBySpecialty,
   flowerCrossbreeds, listBy, allRecipes, neighbors, islandRegions, allCodes, codeInstructions
@@ -229,7 +230,14 @@ export class Codex extends PlanetApp {
     const q = (this.match(e, rule("(?:菜谱|料理|食谱)\\s+(.+)$"))?.[1] || "").trim()
     const res = lookupRecipes(q)
     if (!res) {
-      return this.sendEmpty(e, `没有找到「${q}」相关的菜谱`, "菜名或食材名都可以查，例如 p菜谱 番茄。")
+      return this.sendEmpty(
+        e,
+        `没有找到「${q}」相关的菜谱`,
+        "支持菜名、食材/分类（如 番茄 / 草鱼 / 蔬菜类）与品质组合（如 p菜谱 金 草莓、p菜谱 紫·小麦、p菜谱 金色材料）。"
+      )
+    }
+    if (res.mode === "conflict") {
+      return this.sendEmpty(e, "品质条件冲突", res.message)
     }
     if (res.mode !== "multiple") {
       const extra = extraFor("recipe", res.entry)
@@ -239,14 +247,21 @@ export class Codex extends PlanetApp {
       })
     }
 
+    const qLabel = res.quality ? (QUALITY_LABEL[res.quality] || res.quality) : ""
     const title =
-      res.reason === "ingredient"
-        ? `用到「${res.canonical}」的菜谱`
-        : res.reason === "name"
-          ? `菜名含「${res.canonical}」的菜谱`
-          : `「${res.canonical}」相关菜谱`
-    const capped = res.total > res.matches.length ? `，展示前 ${res.matches.length} 道` : ""
-    const subtitle = `共 ${res.total} 道${capped}${aliasNote(res)}`
+      res.reason === "quality"
+        ? `需要「${qLabel}材料」的菜谱`
+        : res.reason === "combo"
+          ? `用到「${qLabel}·${res.ingredient}」的菜谱`
+          : res.reason === "ingredient"
+            ? `用到「${res.canonical}」的菜谱`
+            : res.reason === "name"
+              ? `菜名含「${res.canonical}」的菜谱`
+              : `「${res.canonical}」相关菜谱`
+    const note = res.varietyNote ? `（${res.varietyNote}）` : aliasNote(res)
+    const subtitle = `共 ${res.total} 道${note}`
+    const pageSize = 20
+    const totalPages = Math.max(1, Math.ceil(res.matches.length / pageSize))
     return this.sendCard(
       e,
       codexList({
@@ -254,14 +269,25 @@ export class Codex extends PlanetApp {
         subtitle,
         items: res.matches,
         type: "recipe",
-        pageSize: Math.max(24, res.matches.length),
-        pageCmd: false,
-        hint: "发「p菜谱 <完整菜名>」查看详情",
-        total: res.total
+        page: res.page || 1,
+        pageSize,
+        pageCmd: res.pageCmd || false,
+        hint: totalPages > 1 ? "" : "发「p菜谱 <完整菜名>」查看详情",
+        total: res.total,
+        showFormula: true
       }),
       {
         tag: "codex-recipe-list",
-        text: codexCandidatesText({ title, items: res.matches, type: "recipe", total: res.total, cmdPrefix: "p菜谱" })
+        text: codexCandidatesText({
+          title,
+          items: res.matches,
+          type: "recipe",
+          total: res.total,
+          cmdPrefix: "p菜谱",
+          page: res.page || 1,
+          pageSize,
+          pageCmd: totalPages > 1 ? res.pageCmd : ""
+        })
       }
     )
   }
