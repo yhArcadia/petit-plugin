@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 19:58:38
+ * @LastEditTime: 2026-12-28 00:16:14
  * @FilePath: /petit-plugin/apps/community.js
  * @Description: 
  * 
@@ -29,7 +29,14 @@ import { parseShopArgs, parseTeamArgs } from "../src/site/query.js"
 import { resolveCodexAlias } from "../src/codex/aliases.js"
 import { collectPrices, groupPricesByCrop, groupShopByCode, dedupeShopGroups, paginateGroups, groupFeaturedFlowers } from "../src/site/transform.js"
 import { fillIcons } from "../src/site/icons.js"
-import { getHygToken, fetchMarketHomeForAccount, fetchGoodsList } from "../src/mys/marketApi.js"
+import { getHygToken, fetchMarketHomeForAccount, fetchGoodsList, fetchOfficialCropPrices } from "../src/mys/marketApi.js"
+import {
+  publishLimiter,
+  validatePricePairs,
+  validateTradeItem,
+  validateTeamPayload,
+  validateInviteCode
+} from "../src/site/ugcGuard.js"
 import { resolveHygAccount, boundRecord } from "../src/mys/context.js"
 import { parseQueryTarget, resolveTargetSelfIdentity, resolveTargetAccount } from "../src/mys/target.js"
 import { log } from "../src/utils/logger.js"
@@ -232,45 +239,56 @@ export class Community extends PlanetApp {
 
   // ── 查询 ─────────────────────────────────────────
 
-  /** p菜价榜 [前N名] —— 星光小站各作物最高价前 N 的星空码 */
+  /** p菜价榜 [前N名] —— 优先官方全服市集，回退星光小站各作物最高价前 N 的星空码 */
   async priceRank(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("(?:今日)?菜价(?:榜|排行)(?:\\s+(\\d+))?$"))
-    const topN = Math.min(10, Math.max(1, Number(m?.[1] || 5)))
+    return this.withPendingEmoji(e, async () => {
+      const m = this.match(e, rule("(?:今日)?菜价(?:榜|排行)(?:\\s+(\\d+))?$"))
+      const topN = Math.min(10, Math.max(1, Number(m?.[1] || 5)))
 
-    let items
-    try {
-      items = await vegetablePrices()
-    } catch (err) {
-      return e.reply(`取菜价失败：${err.message}`, false, { at: false })
-    }
-    if (!items.length) return e.reply("暂时没有菜价数据。", false, { at: false })
+      let items = []
+      let fromOfficial = false
+      const acc = await resolveHygAccount(this.qq(e)).catch(() => null)
+      if (acc) {
+        items = await fetchOfficialCropPrices(acc)
+        if (items.length) fromOfficial = true
+      }
 
-    const groups = groupPricesByCrop(items)
-    if (!groups.length) return e.reply("暂时没有菜价数据。", false, { at: false })
+      if (!items.length) {
+        try {
+          items = await vegetablePrices()
+        } catch (err) {
+          return e.reply(`取菜价失败：${err.message}`, false, { at: false })
+        }
+      }
+      if (!items.length) return e.reply("暂时没有菜价数据。", false, { at: false })
 
-    // 官方 QQBot 走 markdown（每码一个代码块），其余适配器走合并转发（每码一个节点）
-    if (isQBot(e)) {
-      return e.reply(priceRankMarkdown(groups, topN), false)
-    }
+      const groups = groupPricesByCrop(items)
+      if (!groups.length) return e.reply("暂时没有菜价数据。", false, { at: false })
 
-    const nodes = []
-    for (const g of groups) {
-      const tie = g.maxCount > 1 ? `（${g.maxCount} 人并列，取最新）` : ""
-      // 价格作标题，下面只放星空码
-      nodes.push(`${g.crop}　${g.maxPrice} 碎钱${tie}`)
-      g.rows.slice(0, topN).forEach((r) => nodes.push(r.starCode))
-    }
-    nodes.push("数据来自星谷社区玩家提交，价格以游戏内为准")
+      // 官方 QQBot 走 markdown（每码一个代码块），其余适配器走合并转发（每码一个节点）
+      if (isQBot(e)) {
+        return e.reply(priceRankMarkdown(groups, topN), false)
+      }
 
-    try {
-      const { default: common } = await import("../../../lib/common/common.js")
-      const forward = await common.makeForwardMsg(e, nodes, "菜价榜")
-      return await e.reply(forward, false)
-    } catch (err) {
-      log.e(`菜价榜转发失败，改发文本：${err?.message || err}`)
-      return e.reply(priceRankText(groups, topN), false, { at: false })
-    }
+      const nodes = []
+      for (const g of groups) {
+        const tie = g.maxCount > 1 ? `（${g.maxCount} 人并列，取最新）` : ""
+        // 价格作标题，下面只放星空码
+        nodes.push(`${g.crop}　${g.maxPrice} 碎钱${tie}`)
+        g.rows.slice(0, topN).forEach((r) => nodes.push(r.starCode))
+      }
+      nodes.push(fromOfficial ? "数据来自米游社官方「好星友市集」" : "数据来自星谷社区玩家提交，价格以游戏内为准")
+
+      try {
+        const { default: common } = await import("../../../lib/common/common.js")
+        const forward = await common.makeForwardMsg(e, nodes, "菜价榜")
+        return await e.reply(forward, false)
+      } catch (err) {
+        log.e(`菜价榜转发失败，改发文本：${err?.message || err}`)
+        return e.reply(priceRankText(groups, topN), false, { at: false })
+      }
+    })
   }
 
   async price(e) {
@@ -667,6 +685,16 @@ export class Community extends PlanetApp {
 
   // ── 发布 ─────────────────────────────────────────
 
+  checkPublishCooldown(e, action) {
+    const cd = publishLimiter.check(this.qq(e), action)
+    if (!cd.ok) {
+      void setMsgEmojiLike(e, EMOJI.SHRUG)
+      e.reply(cd.message, false, { at: false })
+      return false
+    }
+    return true
+  }
+
   /** p菜价 发布 辣椒 18 水稻 11 */
   async publishPrice(e) {
     if (!this.enabled) return false
@@ -681,13 +709,14 @@ export class Community extends PlanetApp {
     for (let i = 0; i < tokens.length; i += 2) {
       const crop = tokens[i]
       const price = Number(tokens[i + 1])
-      if (!crop || !Number.isFinite(price) || price < 0) continue
+      if (!crop || !Number.isFinite(price)) continue
       pairs.push({ crop, price })
     }
-    if (!pairs.length) {
-      return e.reply("用法：p菜价 发布 <作物> <价格> [作物 价格 …]\n例如：p菜价 发布 辣椒 18 水稻 11", false, { at: false })
-    }
+    const err = validatePricePairs(pairs)
+    if (err) return e.reply(`${err}\n用法：p菜价 发布 <作物> <价格> [作物 价格 …]`, false, { at: false })
+    if (!this.checkPublishCooldown(e, "price")) return true
 
+    publishLimiter.record(this.qq(e), "price")
     const results = await publishPrice(idt, pairs)
     const ok = results.filter((r) => r.ok)
     return e.reply(
@@ -710,8 +739,11 @@ export class Community extends PlanetApp {
 
     const m = this.match(e, rule("(?:社区)?商店\\s*发布\\s+(.+)$"))
     const itemName = (m?.[1] || "").trim()
-    if (!itemName) return e.reply("用法：p商店 发布 <商品名>", false, { at: false })
+    const err = validateTradeItem({ itemName })
+    if (err) return e.reply(`${err}\n用法：p商店 发布 <商品名>`, false, { at: false })
+    if (!this.checkPublishCooldown(e, "shop")) return true
 
+    publishLimiter.record(this.qq(e), "shop")
     try {
       await publishShopItem(idt, itemName)
       return e.reply(`已提交商店商品：${itemName}\n星空码 ${idt.starCode}　审核后公开。`, false, { at: false })
@@ -729,11 +761,13 @@ export class Community extends PlanetApp {
     const m = this.match(e, rule("寄售\\s*发布\\s+(.+)$"))
     const parts = (m?.[1] || "").trim().split(/\s+/).filter(Boolean)
     const itemName = parts[0]
-    if (!itemName) return e.reply("用法：p寄售 发布 <物品> [价格] [数量]", false, { at: false })
-
     const price = parts[1] !== undefined ? Number(parts[1]) : undefined
     const count = parts[2] !== undefined ? Number(parts[2]) : undefined
+    const err = validateTradeItem({ itemName, price, count })
+    if (err) return e.reply(`${err}\n用法：p寄售 发布 <物品> [价格] [数量]`, false, { at: false })
+    if (!this.checkPublishCooldown(e, "consign")) return true
 
+    publishLimiter.record(this.qq(e), "consign")
     try {
       await publishConsignment(idt, itemName, price, count)
       return e.reply(
@@ -755,9 +789,12 @@ export class Community extends PlanetApp {
     const m = this.match(e, rule("求购\\s*发布\\s+(.+)$"))
     const parts = (m?.[1] || "").trim().split(/\s+/).filter(Boolean)
     const itemName = parts[0]
-    if (!itemName) return e.reply("用法：p求购 发布 <物品> [数量]", false, { at: false })
     const count = parts[1] !== undefined ? Number(parts[1]) : undefined
+    const err = validateTradeItem({ itemName, count })
+    if (err) return e.reply(`${err}\n用法：p求购 发布 <物品> [数量]`, false, { at: false })
+    if (!this.checkPublishCooldown(e, "want")) return true
 
+    publishLimiter.record(this.qq(e), "want")
     try {
       await publishWanted(idt, itemName, count)
       return e.reply(
@@ -782,6 +819,11 @@ export class Community extends PlanetApp {
     if (!team) {
       return e.reply("用法：p组队 发布 <标题> <玩法> <人数> <开始时间>\n例如：p组队 发布 浇水互助 浇水互助 4 12-20 20:00", false, { at: false })
     }
+    const err = validateTeamPayload(team)
+    if (err) return e.reply(err, false, { at: false })
+    if (!this.checkPublishCooldown(e, "team")) return true
+
+    publishLimiter.record(this.qq(e), "team")
     const { title, game, maxPlayers, startAt } = team
 
     try {
@@ -797,8 +839,11 @@ export class Community extends PlanetApp {
     if (!this.enabled) return false
     const m = this.match(e, rule("邀请码\\s+([A-Za-z0-9]{4,20})$"))
     const code = (m?.[1] || "").trim()
-    if (!code) return e.reply("用法：p邀请码 <邀请码>", false, { at: false })
+    const err = validateInviteCode(code)
+    if (err) return e.reply(`${err}\n用法：p邀请码 <邀请码>`, false, { at: false })
+    if (!this.checkPublishCooldown(e, "invite")) return true
 
+    publishLimiter.record(this.qq(e), "invite")
     const idt = await this.identity(e)
     try {
       await publishInvite(code, idt)

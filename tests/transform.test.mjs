@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:11:53
+ * @LastEditTime: 2026-12-28 00:17:29
  * @FilePath: /petit-plugin/tests/transform.test.mjs
  * @Description: 
  * 
@@ -32,6 +32,15 @@ import {
 } from "../src/render/communityCard.js"
 import { Community } from "../apps/community.js"
 import { HELP_SECTIONS } from "../src/helpSections.js"
+import { normalizeMarketCropEntries } from "../src/mys/marketApi.js"
+import {
+  validateUgcText,
+  validatePricePairs,
+  validateTradeItem,
+  validateTeamPayload,
+  validateInviteCode,
+  createPublishLimiter
+} from "../src/site/ugcGuard.js"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 
@@ -272,4 +281,61 @@ test("groupFeaturedFlowers, workshopCard, and new community rules work without c
   assert.match(wsHtml, /https:\/\/xbgd\.sanha2333\.cn\/uploads\/sample_thumb\.webp/)
   assert.match(wsHtml, /p谷地工坊 2 花田/)
   assert.match(workshopText(wsItems, { page: 1, totalPages: 2, total: 10, kw: "花田" }), /大型杂交花田/)
+})
+
+test("ugcGuard validates format, domain whitelist, cookie secrets, and enforces per-user cooldowns", () => {
+  // 合法文本与官方域名白名单放行
+  assert.equal(validateUgcText("复古台灯", "物品名"), "")
+  assert.equal(validateUgcText("参考 https://www.miyoushe.com/hyg/article/1", "标题", { max: 80 }), "")
+
+  // 非官方外链、疑似 Cookie、长度越界拦截
+  assert.match(validateUgcText("加群 https://evil.example.com/ad", "标题"), /非官方外链域名/)
+  assert.match(validateUgcText("ltuid=1001; ltoken=abc123", "物品名"), /账号凭据/)
+  assert.match(validatePricePairs([{ crop: "番茄", price: 99999 }]), /合理范围/)
+  assert.match(validateTradeItem({ itemName: "台灯", price: 0 }), /价格需为/)
+  assert.match(validateTradeItem({ itemName: "台灯", count: 1.5 }), /数量需为/)
+  assert.match(validateTeamPayload({ title: "互助", game: "浇水", maxPlayers: 20, startAt: "20:00" }), /2～16/)
+  assert.equal(validateInviteCode("AB12CD34"), "")
+  assert.match(validateInviteCode("非法码!"), /格式不对/)
+
+  // 冷却限流
+  let clock = 10000
+  const limiter = createPublishLimiter({ actionCooldownMs: 30000, globalCooldownMs: 10000, now: () => clock })
+  assert.equal(limiter.check("u1", "price").ok, true)
+  limiter.record("u1", "price")
+  assert.equal(limiter.check("u1", "price").ok, false)
+  assert.equal(limiter.check("u1", "shop").ok, false)
+  clock += 11000
+  assert.equal(limiter.check("u1", "shop").ok, true)
+  assert.equal(limiter.check("u1", "price").ok, false)
+  clock += 20000
+  assert.equal(limiter.check("u1", "price").ok, true)
+})
+
+test("normalizeMarketCropEntries converts official market/list entries into groupPricesByCrop rows", () => {
+  const rows = normalizeMarketCropEntries({
+    entries: [
+      {
+        visit_code: "vvd7madj",
+        publisher: { nickname: "小星" },
+        item: { name: "番茄", price: 26 },
+        updated_at: "2026-12-27T10:00:00Z"
+      },
+      {
+        visit_code: { code: "AB12CD34" },
+        player: { nickname: "月月" },
+        crops: [
+          { name: "番茄", price: 29 },
+          { name: "草莓", price: 42 }
+        ]
+      }
+    ]
+  })
+  assert.equal(rows.length, 3)
+  const grouped = groupPricesByCrop(rows)
+  assert.equal(grouped[0].crop, "草莓")
+  assert.equal(grouped[0].maxPrice, 42)
+  const tomato = grouped.find((g) => g.crop === "番茄")
+  assert.equal(tomato.maxPrice, 29)
+  assert.equal(tomato.rows[0].starCode, "AB12CD34")
 })

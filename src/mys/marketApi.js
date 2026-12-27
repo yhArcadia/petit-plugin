@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-25 17:25:15
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 00:16:42
+ * @LastEditTime: 2026-12-28 00:16:23
  * @FilePath: /petit-plugin/src/mys/marketApi.js
  * @Description: 
  * 米游社星布谷地「好星友市集」官方接口
@@ -20,9 +20,7 @@
  * 
  * Copyright (c) 2026 by wq154, All Rights Reserved. 
  */
-/**
- 
- */
+
 import { APP_VERSION, UA_MOBILE } from "./constants.js"
 
 const BADGE_URL = "https://api-takumi.mihoyo.com/common/badge/v1/login/account"
@@ -203,6 +201,62 @@ export async function fetchMarketList(token, { type = "Crop", filterItemId = 0 }
 }
 
 /**
+ * 将官方全服市集 /market/list?type=Crop 响应归一化为与社区菜价兼容的记录结构，
+ * 供 groupPricesByCrop() 统一聚合并渲染菜价榜。
+ */
+export function normalizeMarketCropEntries(data) {
+  const entries = Array.isArray(data) ? data : data?.entries || data?.list || []
+  const out = []
+  for (const e of entries) {
+    const code = String(typeof e?.visit_code === "object" ? e.visit_code?.code : e?.visit_code || "").trim().toUpperCase()
+    if (!code) continue
+    const author = String(e?.publisher?.nickname || e?.player?.nickname || "").trim()
+    const at = String(e?.updated_at || e?.created_at || "")
+
+    // 兼容单条挂单（e.item）或单玩家多作物列表（e.crops）
+    const crops = Array.isArray(e?.crops) && e.crops.length ? e.crops : e?.item ? [e.item] : []
+    for (const c of crops) {
+      const name = String(c?.name || "").trim()
+      const price = Number(c?.price)
+      if (!name || !Number.isFinite(price) || price <= 0) continue
+      out.push({
+        star_code: code,
+        author_name: author,
+        related_name: name,
+        related_value: price,
+        published_at: at,
+        _official: true
+      })
+    }
+  }
+  return out
+}
+
+const cropMarketCache = { rows: null, at: 0 }
+
+/** 拉取官方全服菜价挂单（60s 短缓存），失败或无数据时返回空数组以便回退社区站 */
+export async function fetchOfficialCropPrices(account, { ttlMs = TTL_HOME } = {}) {
+  const now = Date.now()
+  if (cropMarketCache.rows && now - cropMarketCache.at < ttlMs) {
+    return cropMarketCache.rows
+  }
+  if (!account?.ck || !account?.uid) return []
+  try {
+    const token = await getHygToken(account.ck, account.uid, account.region || "prod_gf_cn")
+    if (!token) return []
+    const raw = await fetchMarketList(token, { type: "Crop", filterItemId: 0 })
+    const rows = normalizeMarketCropEntries(raw)
+    if (rows.length) {
+      cropMarketCache.rows = rows
+      cropMarketCache.at = Date.now()
+    }
+    return rows
+  } catch {
+    return []
+  }
+}
+
+/**
  * 全服商品柜列表（家具 / 服饰这类）
  * 接口有效，但目前国服返回 0 条，功能应该是还没开放。
  */
@@ -272,4 +326,6 @@ export function clearTokenCache() {
   failCache.clear()
   homeCache.clear()
   homeInflight.clear()
+  cropMarketCache.rows = null
+  cropMarketCache.at = 0
 }
