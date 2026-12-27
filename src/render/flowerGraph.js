@@ -2,11 +2,11 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 18:38:26
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:46:51
+ * @LastEditTime: 2026-12-27 18:57:46
  * @FilePath: /petit-plugin/src/render/flowerGraph.js
- * @Description: 花卉杂交树状流程图（纯内联 SVG，按 C/B/A/S 品质列自动布局与正交折线）
- * 
- * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ * @Description: 花卉杂交树状流程图
+ *
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved.
  */
 
 import { shell, esc } from "./theme.js"
@@ -35,7 +35,6 @@ export function collectFocusedCrossbreeds(focusName, allCrossbreeds = []) {
   const queue = [focusName]
   const visited = new Set([focusName])
 
-  // 向上追踪培育来源
   while (queue.length) {
     const target = queue.shift()
     for (const c of allCrossbreeds) {
@@ -51,7 +50,6 @@ export function collectFocusedCrossbreeds(focusName, allCrossbreeds = []) {
     }
   }
 
-  // 向下收集一层可杂交出
   for (const c of allCrossbreeds) {
     if (c.parent1 === focusName || c.parent2 === focusName) {
       const key = `${c.parent1}+${c.parent2}->${c.result}`
@@ -62,19 +60,55 @@ export function collectFocusedCrossbreeds(focusName, allCrossbreeds = []) {
   return [...picked.values()]
 }
 
+/** 将折线点列转成带圆角（二次贝塞尔 Q）的平滑 SVG 路径 */
+function roundedPolylinePath(points, radius = 14) {
+  if (points.length < 2) return ""
+  const clean = [points[0]]
+  for (let i = 1; i < points.length; i++) {
+    const prev = clean[clean.length - 1]
+    if (Math.hypot(points[i][0] - prev[0], points[i][1] - prev[1]) > 0.5) {
+      clean.push(points[i])
+    }
+  }
+  if (clean.length < 2) return ""
+  let d = `M ${clean[0][0].toFixed(1)} ${clean[0][1].toFixed(1)}`
+  for (let i = 1; i < clean.length - 1; i++) {
+    const p0 = clean[i - 1]
+    const p1 = clean[i]
+    const p2 = clean[i + 1]
+    const v1x = p0[0] - p1[0]
+    const v1y = p0[1] - p1[1]
+    const v2x = p2[0] - p1[0]
+    const v2y = p2[1] - p1[1]
+    const l1 = Math.hypot(v1x, v1y)
+    const l2 = Math.hypot(v2x, v2y)
+    const r = Math.min(radius, l1 / 2, l2 / 2)
+    const ax = p1[0] + (v1x / l1) * r
+    const ay = p1[1] + (v1y / l1) * r
+    const bx = p1[0] + (v2x / l2) * r
+    const by = p1[1] + (v2y / l2) * r
+    d += ` L ${ax.toFixed(1)} ${ay.toFixed(1)} Q ${p1[0].toFixed(1)} ${p1[1].toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`
+  }
+  const last = clean[clean.length - 1]
+  d += ` L ${last[0].toFixed(1)} ${last[1].toFixed(1)}`
+  return d
+}
+
+/** 相邻列柔滑 S 曲线 */
+function smoothCurvePath(x1, y1, x2, y2) {
+  const dx = Math.max(24, (x2 - x1) * 0.55)
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)} ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`
+}
+
 /**
  * 渲染纯内联 SVG 花卉杂交树状流程图
- *
- * @param {object} opts
- * @param {Array<{name:string, grade?:string, quality?:string}>} opts.flowers 同花系花卉条目（用于确定品质列）
- * @param {Array<{parent1:string, parent2:string, result:string, grade?:string}>} opts.recipes 杂交配方列表
- * @param {string} [opts.focusName] 单花聚焦高亮名称（可选）
- * @returns {string} SVG 字符串（无配方时返回空字符串）
+ * - 相邻列：柔滑 S 形贝塞尔曲线，同节点多出线自动微错开端口
+ * - 跨列连线（如 C → A / C → S）：自动走顶部或底部专属圆角外轨通道，绝不穿越中间列节点
+ * - 交叉处带纸面底色护边，层次清晰不打结
  */
 export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusName = "" } = {}) {
   if (!Array.isArray(recipes) || !recipes.length) return ""
 
-  // 构建名称 -> 品质索引映射
   const gradeMap = new Map()
   for (const f of flowers) {
     if (f?.name) gradeMap.set(f.name, gradeIndex(f.grade || f.quality))
@@ -85,7 +119,6 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
     if (r.parent2 && !gradeMap.has(r.parent2)) gradeMap.set(r.parent2, 0)
   }
 
-  // 收集参与杂交的所有节点，按品质列分桶
   const nodeNames = new Set()
   for (const r of recipes) {
     if (r.parent1) nodeNames.add(r.parent1)
@@ -94,7 +127,6 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
   }
 
   const colBuckets = [[], [], [], []]
-  // 按原始 flowers 顺序优先排列，保持稳定美观
   const order = new Map(flowers.map((f, i) => [f.name, i]))
   const sortedNames = [...nodeNames].sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999))
   for (const name of sortedNames) {
@@ -107,27 +139,48 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
     .filter((c) => c.list.length > 0)
   if (!activeCols.length) return ""
 
+  // 统计是否存在跨列连线，以便为顶部/底部外轨预留专属通道高度
+  const colPosOf = new Map()
+  activeCols.forEach((c, ci) => {
+    for (const n of c.list) colPosOf.set(n, ci)
+  })
+  let topSkipCount = 0
+  let botSkipCount = 0
+  for (const r of recipes) {
+    const rc = colPosOf.get(r.result) ?? 0
+    for (const p of r.parent1 === r.parent2 ? [r.parent1] : [r.parent1, r.parent2]) {
+      const pc = colPosOf.get(p) ?? 0
+      if (rc - pc > 1) {
+        const colList = activeCols[pc].list
+        const pIdx = colList.indexOf(p)
+        if (pIdx < colList.length / 2) topSkipCount++
+        else botSkipCount++
+      }
+    }
+  }
+
   const W = 1040
-  const PAD_X = 28
-  const TOP_H = 58
-  const PAD_B = 26
-  const NODE_W = activeCols.length >= 4 ? 176 : 210
-  const NODE_H = 48
-  const ROW_GAP = 22
+  const PAD_X = 26
+  const HEADER_H = 52
+  const TOP_TRACK_H = topSkipCount ? 16 + topSkipCount * 15 : 8
+  const BOT_TRACK_H = botSkipCount ? 22 + botSkipCount * 15 : 20
+  const NODE_W = activeCols.length >= 4 ? 166 : 200
+  const NODE_H = 46
+  const ROW_GAP = 26
   const maxRows = Math.max(...activeCols.map((c) => c.list.length))
   const contentH = maxRows * NODE_H + Math.max(0, maxRows - 1) * ROW_GAP
-  const H = TOP_H + contentH + PAD_B
+  const CONTENT_TOP = HEADER_H + TOP_TRACK_H
+  const H = CONTENT_TOP + contentH + BOT_TRACK_H
 
   const colSpan = activeCols.length > 1 ? (W - PAD_X * 2 - NODE_W) / (activeCols.length - 1) : 0
 
-  // 计算每个节点的绝对坐标
   const pos = new Map()
   const colXList = []
   activeCols.forEach((col, ci) => {
     const x = Math.round(PAD_X + ci * colSpan)
     colXList.push({ x, meta: col.meta })
     const colH = col.list.length * NODE_H + Math.max(0, col.list.length - 1) * ROW_GAP
-    const startY = TOP_H + Math.round((contentH - colH) / 2)
+    const startY = CONTENT_TOP + Math.round((contentH - colH) / 2)
     col.list.forEach((name, ri) => {
       const y = startY + ri * (NODE_H + ROW_GAP)
       pos.set(name, {
@@ -137,16 +190,46 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
         cy: y + NODE_H / 2,
         right: x + NODE_W,
         left: x,
+        colIdx: ci,
+        rowIdx: ri,
+        colLen: col.list.length,
         gradeIdx: col.idx
       })
     })
   })
 
-  // 生成正交折线与汇合点
-  const edgesSvg = []
+  // 统计每个节点的出边总数，用于优雅错开起点 Y（避免重叠）
+  const outTotal = new Map()
+  const outUsed = new Map()
+  for (const r of recipes) {
+    const parents = r.parent1 === r.parent2 ? [r.parent1] : [r.parent1, r.parent2]
+    for (const p of parents) outTotal.set(p, (outTotal.get(p) || 0) + 1)
+  }
+  const nextOutY = (name, baseCy) => {
+    const total = outTotal.get(name) || 1
+    const idx = outUsed.get(name) || 0
+    outUsed.set(name, idx + 1)
+    if (total <= 1) return baseCy
+    const spread = Math.min(18, (total - 1) * 7)
+    return baseCy - spread / 2 + (spread * idx) / (total - 1)
+  }
+
+  let topLane = 0
+  let botLane = 0
+  const skipEdgesSvg = []
+  const directEdgesSvg = []
   const junctionsSvg = []
 
-  recipes.forEach((r, idx) => {
+  const emitEdge = (bucket, d, stroke, strokeW, opacity, dashed = false) => {
+    const dashAttr = dashed ? ' stroke-dasharray="6 4"' : ""
+    // 纸面底色护边，交叉处自然断开不显杂乱
+    bucket.push(
+      `<path d="${d}" fill="none" stroke="#f3f1e1" stroke-width="${Number(strokeW) + 3.5}" stroke-linecap="round" stroke-linejoin="round" opacity="0.88"/>`,
+      `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${strokeW}"${dashAttr} stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}"/>`
+    )
+  }
+
+  recipes.forEach((r) => {
     const p1 = pos.get(r.parent1)
     const p2 = pos.get(r.parent2)
     const res = pos.get(r.result)
@@ -156,70 +239,87 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
     const isFocusEdge =
       !focusName || r.result === focusName || r.parent1 === focusName || r.parent2 === focusName
     const stroke = isFocusEdge ? resMeta.color : "#cfc9b4"
-    const opacity = isFocusEdge ? "0.92" : "0.45"
-    const strokeW = isFocusEdge ? "3" : "2"
+    const opacity = isFocusEdge ? "0.95" : "0.42"
+    const strokeW = isFocusEdge ? "2.8" : "2"
 
-    const jx = res.left - 34
+    const jx = res.left - 36
     const jy = res.cy
     const sameParent = r.parent1 === r.parent2
+    const parents = sameParent ? [r.parent1] : [r.parent1, r.parent2]
 
-    // 错开不同配方的垂直走线，避免重叠
-    const laneOffset = (idx % 4) * 9
-
-    const drawOrthogonal = (from, targetY, extraShift = 0) => {
+    parents.forEach((pName, pi) => {
+      const from = pos.get(pName)
       const startX = from.right
-      const startY = from.cy
-      if (startX < jx - 10) {
-        const midX = Math.max(startX + 16, jx - 24 - laneOffset - extraShift)
-        const d = `M ${startX} ${startY} H ${midX} V ${targetY} H ${jx - 11}`
-        edgesSvg.push(
-          `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${strokeW}" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}"/>`
-        )
-      } else {
-        // 同列或反向回环兜底：从节点底部绕行
-        const loopY = Math.max(from.y, res.y) + NODE_H + 12 + (idx % 2) * 8
-        const d = `M ${from.cx} ${from.y + NODE_H} V ${loopY} H ${jx - 20} V ${targetY} H ${jx - 11}`
-        edgesSvg.push(
-          `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${strokeW}" stroke-dasharray="5 4" stroke-linecap="round" stroke-linejoin="round" opacity="${opacity}"/>`
-        )
-      }
-    }
+      const startY = nextOutY(pName, from.cy)
+      const targetY = sameParent ? jy : jy + (pi === 0 ? -4 : 4)
+      const colDiff = res.colIdx - from.colIdx
 
-    if (sameParent) {
-      drawOrthogonal(p1, jy, 0)
-    } else {
-      drawOrthogonal(p1, jy - 4, 0)
-      drawOrthogonal(p2, jy + 4, 5)
-    }
+      if (colDiff === 1) {
+        // 相邻列：柔滑 S 曲线
+        const d = smoothCurvePath(startX, startY, jx - 10, targetY)
+        emitEdge(directEdgesSvg, d, stroke, strokeW, opacity)
+      } else if (colDiff > 1) {
+        // 跨列连线：走顶部或底部专属圆角外轨，完全避开中间列节点
+        const useTop = from.rowIdx < from.colLen / 2
+        const laneY = useTop
+          ? HEADER_H + 10 + topLane++ * 14
+          : CONTENT_TOP + contentH + 14 + botLane++ * 14
+        const exitX = startX + 16 + (useTop ? topLane : botLane) * 5
+        const enterX = jx - 24 - (useTop ? topLane : botLane) * 4
+        const d = roundedPolylinePath(
+          [
+            [startX, startY],
+            [exitX, startY],
+            [exitX, laneY],
+            [enterX, laneY],
+            [enterX, targetY],
+            [jx - 10, targetY]
+          ],
+          14
+        )
+        emitEdge(skipEdgesSvg, d, stroke, strokeW, opacity)
+      } else {
+        // 同列或反向兜底：走底部外轨虚线
+        const laneY = CONTENT_TOP + contentH + 14 + botLane++ * 14
+        const d = roundedPolylinePath(
+          [
+            [from.cx, from.y + NODE_H],
+            [from.cx, laneY],
+            [jx - 22, laneY],
+            [jx - 22, targetY],
+            [jx - 10, targetY]
+          ],
+          12
+        )
+        emitEdge(skipEdgesSvg, d, stroke, strokeW, opacity, true)
+      }
+    })
 
     // 汇合点到结果节点的短箭头线
-    edgesSvg.push(
-      `<path d="M ${jx + 11} ${jy} H ${res.left - 6}" fill="none" stroke="${stroke}" stroke-width="${strokeW}" stroke-linecap="round" opacity="${opacity}"/>`,
-      `<polygon points="${res.left - 1},${jy} ${res.left - 9},${jy - 5} ${res.left - 9},${jy + 5}" fill="${stroke}" opacity="${opacity}"/>`
+    directEdgesSvg.push(
+      `<path d="M ${jx + 11} ${jy} H ${res.left - 7}" fill="none" stroke="${stroke}" stroke-width="${strokeW}" stroke-linecap="round" opacity="${opacity}"/>`,
+      `<polygon points="${res.left - 1},${jy} ${res.left - 9},${jy - 4.8} ${res.left - 9},${jy + 4.8}" fill="${stroke}" opacity="${opacity}"/>`
     )
 
-    // 汇合符号（+ 或 ×2）
     const jBg = isFocusEdge ? "#352e2a" : "#dedcc4"
     const jFg = isFocusEdge ? "#f4c85d" : "#8f8370"
     const sym = sameParent ? "×2" : "+"
     const fontSize = sameParent ? "11" : "15"
     junctionsSvg.push(
       `<circle cx="${jx}" cy="${jy}" r="11" fill="${jBg}" stroke="#faf8ea" stroke-width="2"/>`,
-      `<text x="${jx}" y="${jy + 1}" text-anchor="middle" dominant-baseline="central" fill="${jFg}" font-size="${fontSize}" font-weight="800">${sym}</text>`
+      `<text x="${jx}" y="${jy + 0.5}" text-anchor="middle" dominant-baseline="central" fill="${jFg}" font-size="${fontSize}" font-weight="800">${sym}</text>`
     )
   })
 
-  // 列标题胶囊
   const colHeadersSvg = colXList
     .map(
       ({ x, meta }) => `
       <rect x="${x}" y="10" width="${NODE_W}" height="32" rx="16" fill="${meta.bg}" stroke="${meta.color}" stroke-width="1.5"/>
-      <circle cx="${x + 18}" cy="26" r="5" fill="${meta.color}"/>
-      <text x="${x + NODE_W / 2 + 5}" y="27" text-anchor="middle" dominant-baseline="central" fill="${meta.fg}" font-size="16" font-weight="800">${esc(meta.label)}</text>`
+      <circle cx="${x + 17}" cy="26" r="5" fill="${meta.color}"/>
+      <text x="${x + NODE_W / 2 + 5}" y="27" text-anchor="middle" dominant-baseline="central" fill="${meta.fg}" font-size="15.5" font-weight="800">${esc(meta.label)}</text>`
     )
     .join("")
 
-  // 节点胶囊
   const nodesSvg = [...pos.entries()]
     .map(([name, p]) => {
       const meta = GRADE_META[p.gradeIdx] || GRADE_META[0]
@@ -227,7 +327,7 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
       const fill = q?.color || meta.color
       const fg = q?.fg || "#faf8ea"
       const isFocus = focusName && name === focusName
-      const fontSize = name.length >= 6 ? 17 : name.length >= 5 ? 19 : 21
+      const fontSize = name.length >= 6 ? 16 : name.length >= 5 ? 18 : 20
       const focusRing = isFocus
         ? `<rect x="${p.x - 4}" y="${p.y - 4}" width="${NODE_W + 8}" height="${NODE_H + 8}" rx="${NODE_H / 2 + 4}" fill="none" stroke="#f4c85d" stroke-width="4.5"/>`
         : ""
@@ -240,7 +340,8 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="花卉杂交流程图">
     <rect x="0" y="0" width="${W}" height="${H}" rx="20" fill="#ecead4" fill-opacity="0.55"/>
     ${colHeadersSvg}
-    ${edgesSvg.join("")}
+    ${skipEdgesSvg.join("")}
+    ${directEdgesSvg.join("")}
     ${junctionsSvg.join("")}
     ${nodesSvg}
   </svg>`

@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:48:11
+ * @LastEditTime: 2026-12-27 18:58:12
  * @FilePath: /petit-plugin/tests/codexCard.test.mjs
  * @Description: 图鉴卡片渲染单元测试
  * 
@@ -120,7 +120,8 @@ test("recipe detail places ingredients above 2-column prioritized attributes and
   const ingPos = html.indexOf('<div class="sec-title">所需食材</div>')
   const kvPos = html.indexOf('<div class="kvs kvs-2col">')
   assert.ok(ingPos > 0 && kvPos > 0 && ingPos < kvPos, "所需食材应位于两栏属性区块上方")
-  assert.match(html, /class="qtag">金<\/span>/)
+  assert.doesNotMatch(html, /class="qtag"/, "详情卡食材胶囊应统一使用圆点而不额外加金/紫字标签")
+  assert.match(html, /class="kv kv-last-row"/, "两栏属性卡末行应去掉底部分隔虚线")
   const staminaPos = html.indexOf("恢复力气")
   const cookerPos = html.indexOf("厨具")
   assert.ok(staminaPos > 0 && cookerPos > 0 && staminaPos < cookerPos, "恢复力气应优先展示在厨具之前")

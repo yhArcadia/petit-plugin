@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:46:39
+ * @LastEditTime: 2026-12-27 18:56:40
  * @FilePath: /petit-plugin/src/render/codexCard.js
  * @Description: 
  * 
@@ -137,15 +137,6 @@ const DETAIL_CSS = `
   background:currentColor;
   opacity:.78;
 }
-.ing .it .qtag{
-  font-size:21px;
-  font-weight:800;
-  padding:2px 10px;
-  border-radius:var(--pp-r-pill);
-  background:rgba(53,46,42,.22);
-  color:currentColor;
-  line-height:1.25;
-}
 .kvs.kvs-2col{
   display:grid;
   grid-template-columns:repeat(2,minmax(0,1fr));
@@ -166,7 +157,7 @@ const DETAIL_CSS = `
 .kvs.kvs-2col .kv.kv-wide{
   grid-column:1 / -1;
 }
-.kvs.kvs-2col .kv:last-child{border-bottom:none}
+.kvs.kvs-2col .kv.kv-last-row{border-bottom:none}
 .cb-list{display:flex;flex-direction:column;gap:12px;margin-top:4px}
 .cb-row{
   display:flex;
@@ -481,10 +472,31 @@ export function codexDetail(type, entry, extra = {}) {
   const fields = collectDetailFields(type, entry, extra)
 
   const isTwoCol = type === "recipe"
-  const kvHtml = fields
-    .map(([k, v]) => {
-      const wideCls = isTwoCol && isWideKvField(k, v) ? " kv-wide" : ""
-      return `<div class="kv${wideCls}"><span class="k">${esc(k)}</span><span class="v">${esc(v).replace(/\n/g, "<br>")}</span></div>`
+  const kvMeta = fields.map(([k, v]) => ({ k, v, wide: isTwoCol && isWideKvField(k, v), row: 0 }))
+  if (isTwoCol && kvMeta.length) {
+    let row = 0
+    let col = 0
+    for (const item of kvMeta) {
+      if (item.wide) {
+        if (col > 0) row++
+        item.row = row
+        row++
+        col = 0
+      } else {
+        item.row = row
+        col++
+        if (col === 2) {
+          row++
+          col = 0
+        }
+      }
+    }
+  }
+  const lastRow = isTwoCol && kvMeta.length ? kvMeta[kvMeta.length - 1].row : -1
+  const kvHtml = kvMeta
+    .map(({ k, v, wide, row }) => {
+      const cls = ["kv", wide ? "kv-wide" : "", isTwoCol && row === lastRow ? "kv-last-row" : ""].filter(Boolean).join(" ")
+      return `<div class="${cls}"><span class="k">${esc(k)}</span><span class="v">${esc(v).replace(/\n/g, "<br>")}</span></div>`
     })
     .join("")
 
@@ -495,9 +507,7 @@ export function codexDetail(type, entry, extra = {}) {
           const bg = q?.color || "#908d80"
           const fg = q?.fg || "#faf8ea"
           const shadow = fg === "#faf8ea" ? "text-shadow:0 1px 1px rgba(53,46,42,.14)" : "text-shadow:none"
-          const tier = normalizeIngredientQuality(i.quality)
-          const qtag = tier === "gold" ? `<span class="qtag">金</span>` : tier === "purple" ? `<span class="qtag">紫</span>` : `<span class="qpip"></span>`
-          return `<span class="it" style="background:${bg};color:${fg};${shadow}">${qtag}${esc((i.names || []).join(" / ") || "—")}</span>`
+          return `<span class="it" style="background:${bg};color:${fg};${shadow}"><span class="qpip"></span>${esc((i.names || []).join(" / ") || "—")}</span>`
         }).join("")}</div></div>`
     : ""
   const cropHtml = type === "crop" && Array.isArray(entry.varieties)
