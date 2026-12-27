@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 19:37:00
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 19:58:48
+ * @LastEditTime: 2026-12-27 20:06:18
  * @FilePath: /petit-plugin/apps/news.js
  * @Description: 免 Cookie 米游社星布谷地公开资讯与群级定时提醒
  * 
@@ -10,8 +10,8 @@
  */
 
 import { PlanetApp, rule } from "../src/app/base.js"
-import { fetchBbsNews, fetchBbsNotices, fetchBbsHot, fetchBbsGuides } from "../src/mys/bbsApi.js"
-import { newsListCard, newsListText } from "../src/render/newsCard.js"
+import { fetchBbsNews, fetchBbsNotices, fetchBbsHot, fetchBbsGuides, fetchBbsPostDetail } from "../src/mys/bbsApi.js"
+import { newsListCard, newsListText, newsDetailCard, newsDetailText } from "../src/render/newsCard.js"
 import { activities } from "../src/site/api.js"
 import { gameDay } from "../src/site/time.js"
 import {
@@ -49,10 +49,11 @@ export class News extends PlanetApp {
       name: "星布谷地资讯与提醒",
       dsc: "免 Cookie 米游社公开资讯与群级定时提醒",
       rule: [
-        { reg: rule("(?:官方)?资讯$"), fnc: "news" },
-        { reg: rule("(?:官方)?公告$"), fnc: "notices" },
-        { reg: rule("热帖$"), fnc: "hotPosts" },
-        { reg: rule("攻略帖?$"), fnc: "guides" },
+        { reg: rule("(?:帖子|文章)\\s*#?(\\d{4,16})$"), fnc: "postDetail" },
+        { reg: rule("(?:官方)?资讯(?:\\s+#?(\\d+))?$"), fnc: "news" },
+        { reg: rule("(?:官方)?公告(?:\\s+#?(\\d+))?$"), fnc: "notices" },
+        { reg: rule("热帖(?:\\s+#?(\\d+))?$"), fnc: "hotPosts" },
+        { reg: rule("攻略帖?(?:\\s+#?(\\d+))?$"), fnc: "guides" },
         { reg: rule("提醒(?:状态|设置)?$"), fnc: "reminderStatus" },
         { reg: rule("(开启|关闭)提醒(?:\\s+(.+))?$"), fnc: "toggleReminder" }
       ],
@@ -71,8 +72,37 @@ export class News extends PlanetApp {
     })
   }
 
-  async sendPosts(e, { kind, title, loader }) {
+  async sendPostById(e, postId) {
     if (!this.enabled) return false
+    return this.withPendingEmoji(e, async () => {
+      let post
+      try {
+        post = await fetchBbsPostDetail(postId, { replyLimit: 5 })
+      } catch (err) {
+        log.w(`拉取帖子全文失败(${postId})：${err?.message || err}`)
+        return this.sendEmpty(e, `获取帖子 #${postId} 失败`, `${err?.message || err}`)
+      }
+      return this.sendCard(e, newsDetailCard(post), {
+        tag: `bbs-post-${post.postId}`,
+        text: newsDetailText(post)
+      })
+    })
+  }
+
+  async postDetail(e) {
+    if (!this.enabled) return false
+    const pid = this.match(e, rule("(?:帖子|文章)\\s*#?(\\d{4,16})$"))?.[1]
+    if (!pid) return false
+    return this.sendPostById(e, pid)
+  }
+
+  async sendPosts(e, { kind, title, loader, arg = "" }) {
+    if (!this.enabled) return false
+    const num = String(arg || "").trim()
+    // 4 位及以上数字直接按 post_id 查全文
+    if (/^\d{4,16}$/.test(num)) {
+      return this.sendPostById(e, num)
+    }
     return this.withPendingEmoji(e, async () => {
       let posts
       try {
@@ -84,6 +114,14 @@ export class News extends PlanetApp {
       if (!posts?.length) {
         return this.sendEmpty(e, `暂时没有${title}`, "稍后再试吧。")
       }
+      // 1..N 序号快捷打开对应帖子全文
+      if (num) {
+        const idx = Number(num)
+        if (!Number.isInteger(idx) || idx < 1 || idx > posts.length) {
+          return this.sendEmpty(e, `序号超出范围`, `当前${title}共 ${posts.length} 篇，请发 1～${posts.length} 或帖子 ID。`)
+        }
+        return this.sendPostById(e, posts[idx - 1].postId)
+      }
       return this.sendCard(e, newsListCard({ kind, title, posts }), {
         tag: `bbs-${kind}`,
         text: newsListText({ title, posts })
@@ -92,19 +130,23 @@ export class News extends PlanetApp {
   }
 
   async news(e) {
-    return this.sendPosts(e, { kind: "news", title: "星布谷地资讯", loader: () => fetchBbsNews({ limit: 8 }) })
+    const arg = this.match(e, rule("(?:官方)?资讯(?:\\s+#?(\\d+))?$"))?.[1] || ""
+    return this.sendPosts(e, { kind: "news", title: "星布谷地资讯", loader: () => fetchBbsNews({ limit: 8 }), arg })
   }
 
   async notices(e) {
-    return this.sendPosts(e, { kind: "notice", title: "官方公告", loader: () => fetchBbsNotices({ limit: 8 }) })
+    const arg = this.match(e, rule("(?:官方)?公告(?:\\s+#?(\\d+))?$"))?.[1] || ""
+    return this.sendPosts(e, { kind: "notice", title: "官方公告", loader: () => fetchBbsNotices({ limit: 8 }), arg })
   }
 
   async hotPosts(e) {
-    return this.sendPosts(e, { kind: "hot", title: "社区热帖", loader: () => fetchBbsHot({ limit: 8 }) })
+    const arg = this.match(e, rule("热帖(?:\\s+#?(\\d+))?$"))?.[1] || ""
+    return this.sendPosts(e, { kind: "hot", title: "社区热帖", loader: () => fetchBbsHot({ limit: 8 }), arg })
   }
 
   async guides(e) {
-    return this.sendPosts(e, { kind: "guide", title: "精品攻略", loader: () => fetchBbsGuides({ limit: 8 }) })
+    const arg = this.match(e, rule("攻略帖?(?:\\s+#?(\\d+))?$"))?.[1] || ""
+    return this.sendPosts(e, { kind: "guide", title: "精品攻略", loader: () => fetchBbsGuides({ limit: 8 }), arg })
   }
 
   async reminderStatus(e) {

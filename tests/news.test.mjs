@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 19:37:31
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 19:59:24
+ * @LastEditTime: 2026-12-27 20:07:37
  * @FilePath: /petit-plugin/tests/news.test.mjs
  * @Description: 米游社公开资讯与群级定时提醒单元测试
  * 
@@ -14,8 +14,8 @@ import assert from "node:assert/strict"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
-import { parseValidTimestampSec, fetchBbsNews, fetchBbsNotices } from "../src/mys/bbsApi.js"
-import { newsListCard, newsListText } from "../src/render/newsCard.js"
+import { parseValidTimestampSec, fetchBbsNews, fetchBbsNotices, parseStructuredContent, fetchBbsPostDetail } from "../src/mys/bbsApi.js"
+import { newsListCard, newsListText, newsDetailCard, newsDetailText } from "../src/render/newsCard.js"
 import {
   loadReminderState,
   saveReminderState,
@@ -161,6 +161,57 @@ test("News app rules and parseReminderTarget match expected commands", () => {
   assert.equal(matchRule("p提醒"), "reminderStatus")
   assert.equal(matchRule("p开启提醒 公告"), "toggleReminder")
   assert.equal(matchRule("p关闭提醒 全部"), "toggleReminder")
+  assert.equal(matchRule("p帖子 80511362"), "postDetail")
+  assert.equal(matchRule("p公告 1"), "notices")
+  assert.equal(matchRule("p资讯 80511362"), "news")
+})
+
+test("fetchBbsPostDetail parses structured_content, cleans comment emojis, and renders detail card", async () => {
+  const nowMs = Date.UTC(2026, 11, 27, 12, 0, 0)
+  const ts = Math.floor(nowMs / 1000) - 1800
+  const structured = JSON.stringify([
+    { insert: "功能亮点\n", attributes: { bold: true } },
+    { insert: { image: "https://upload-bbs.miyoushe.com/sample.jpg" } },
+    { insert: "现在可以查格连商店啦_(吃惊)\n" }
+  ])
+
+  const parsed = parseStructuredContent(structured)
+  assert.equal(parsed.blocks.length, 3)
+  assert.equal(parsed.blocks[0].bold, true)
+  assert.equal(parsed.blocks[1].type, "image")
+  assert.equal(parsed.blocks[2].text, "现在可以查格连商店啦")
+
+  const mockFetcher = async (url) => {
+    if (url.includes("getPostFull")) {
+      return {
+        post: {
+          post: { post_id: "80511362", subject: "商店查询上线", structured_content: structured, created_at: ts },
+          user: { nickname: "星布谷地" },
+          stat: { like_num: 188, reply_num: 42 }
+        }
+      }
+    }
+    return {
+      list: [
+        {
+          reply: { content: "终于上线了_(偶像姬_糖葫芦)", created_at: ts + 60 },
+          user: { nickname: "星友A" },
+          stat: { like_num: 35 }
+        }
+      ]
+    }
+  }
+
+  const detail = await fetchBbsPostDetail("80511362", { fetcher: mockFetcher, nowMs, useCache: false })
+  assert.equal(detail.postId, "80511362")
+  assert.equal(detail.replies.length, 1)
+  assert.equal(detail.replies[0].content, "终于上线了")
+
+  const html = newsDetailCard(detail)
+  assert.match(html, /商店查询上线/)
+  assert.match(html, /热门评论（1）/)
+  assert.match(html, /星友A/)
+  assert.match(newsDetailText(detail), /【热门评论】/)
 })
 
 test("PlanetApp.withPendingEmoji sticks TEA before slow work, dedups nested calls, and removes it after", async () => {

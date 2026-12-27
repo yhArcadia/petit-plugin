@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 19:36:10
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 19:47:03
+ * @LastEditTime: 2026-12-27 20:07:03
  * @FilePath: /petit-plugin/src/mys/bbsApi.js
  * @Description: 免 Cookie 米游社星布谷地公开版区资讯接口（公告 / 资讯 / 热帖 / 攻略帖）
  * 
@@ -262,4 +262,152 @@ export async function fetchBbsGuides({ limit = 10, fetcher = defaultFetchJson, n
       .slice(0, limit)
   }
   return useCache && fetcher === defaultFetchJson ? bbsCache.getOrFetch(`guides:${limit}`, TTL_NEWS, load) : load()
+}
+
+/** 清理米游社评论/正文里的 _(表情名) 占位符与多余空行 */
+export function cleanBbsText(raw) {
+  return String(raw || "")
+    .replace(/_\([^)]+\)/g, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+}
+
+/**
+ * 解析米游社 Quill Delta 格式的 structured_content 为有序图文块：
+ *   `{ type: "text", text, bold?: boolean }` | `{ type: "image", url }`
+ * 限制最多 maxBlocks 块 / maxImages 张配图，防止超长帖把截图撑爆。
+ */
+export function parseStructuredContent(rawStructured, fallbackContent = "", { maxImages = 6, maxChars = 2600 } = {}) {
+  const blocks = []
+  let charCount = 0
+  let imgCount = 0
+  let truncated = false
+
+  const pushText = (str, bold = false) => {
+    const cleaned = cleanBbsText(str)
+    if (!cleaned) return
+    for (const para of cleaned.split(/\n+/)) {
+      const line = para.trim()
+      if (!line) continue
+      if (charCount + line.length > maxChars) {
+        const remain = Math.max(0, maxChars - charCount)
+        if (remain > 20) blocks.push({ type: "text", text: `${line.slice(0, remain)}…`, bold })
+        truncated = true
+        return
+      }
+      charCount += line.length
+      blocks.push({ type: "text", text: line, bold })
+    }
+  }
+
+  let ops = null
+  if (typeof rawStructured === "string" && rawStructured.trim().startsWith("[")) {
+    try {
+      ops = JSON.parse(rawStructured)
+    } catch {
+      ops = null
+    }
+  } else if (Array.isArray(rawStructured)) {
+    ops = rawStructured
+  }
+
+  if (Array.isArray(ops) && ops.length) {
+    let buf = ""
+    let bufBold = false
+    const flush = () => {
+      if (buf) {
+        pushText(buf, bufBold)
+        buf = ""
+        bufBold = false
+      }
+    }
+    for (const op of ops) {
+      if (truncated) break
+      const ins = op?.insert
+      if (typeof ins === "string") {
+        const isBold = Boolean(op?.attributes?.bold || op?.attributes?.header)
+        if (buf && isBold !== bufBold && buf.endsWith("\n")) flush()
+        if (!buf) bufBold = isBold
+        buf += ins
+        if (ins.includes("\n")) flush()
+      } else if (ins && typeof ins === "object") {
+        flush()
+        const imgUrl = ins.image || ins.backup_text?.image
+        if (typeof imgUrl === "string" && /^https?:\/\//i.test(imgUrl)) {
+          if (imgCount < maxImages) {
+            blocks.push({ type: "image", url: imgUrl })
+            imgCount++
+          } else {
+            truncated = true
+          }
+        } else if (ins.link_card?.title) {
+          pushText(`🔗 ${ins.link_card.title}`)
+        }
+      }
+    }
+    flush()
+  } else if (fallbackContent) {
+    pushText(cleanSnippet(fallbackContent))
+  }
+
+  return { blocks, truncated }
+}
+
+/**
+ * 获取单篇帖子全文 + 热门评论（免 Cookie）
+ */
+export async function fetchBbsPostDetail(
+  postId,
+  { replyLimit = 5, fetcher = defaultFetchJson, nowMs = Date.now(), useCache = true } = {}
+) {
+  const pid = String(postId || "").trim()
+  if (!/^\d{4,16}$/.test(pid)) throw new Error("帖子 ID 格式无效")
+
+  const load = async () => {
+    const [fullRes, replyRes] = await Promise.allSettled([
+      fetcher(`${BBS_BASE}/post/wapi/getPostFull?gids=${PETIT_GIDS}&post_id=${pid}`),
+      fetcher(`${BBS_BASE}/post/wapi/getPostReplies?gids=${PETIT_GIDS}&post_id=${pid}&is_hot=true&size=${replyLimit}`)
+    ])
+    if (fullRes.status === "rejected") throw fullRes.reason
+    const wrap = fullRes.value?.post
+    const p = wrap?.post
+    if (!p?.post_id) throw new Error("未找到该帖子或帖子已删除")
+
+    const { blocks, truncated } = parseStructuredContent(p.structured_content, p.content)
+    const rawReplies = replyRes.status === "fulfilled" && Array.isArray(replyRes.value?.list) ? replyRes.value.list : []
+    const replies = rawReplies
+      .slice(0, replyLimit)
+      .map((it) => {
+        const text = cleanBbsText(it?.reply?.content || "")
+        if (!text) return null
+        return {
+          author: String(it?.user?.nickname || "星友").trim(),
+          content: text.slice(0, 220),
+          likes: Number(it?.stat?.like_num) || 0,
+          subCount: Number(it?.sub_reply_count) || 0,
+          createdAt: parseValidTimestampSec(it?.reply?.created_at, { nowMs })
+        }
+      })
+      .filter(Boolean)
+
+    const stat = wrap?.stat || {}
+    return {
+      postId: String(p.post_id),
+      title: String(p.subject || "").trim() || "未命名帖子",
+      author: String(wrap?.user?.nickname || "星布谷地").trim(),
+      createdAt: parseValidTimestampSec(p.created_at, { nowMs }),
+      likes: Number(stat.like_num) || 0,
+      replyCount: Number(stat.reply_num) || 0,
+      views: Number(stat.view_num) || 0,
+      blocks,
+      truncated,
+      replies,
+      url: `https://www.miyoushe.com/hyg/article/${p.post_id}`
+    }
+  }
+
+  return useCache && fetcher === defaultFetchJson
+    ? bbsCache.getOrFetch(`post:${pid}:${replyLimit}`, TTL_NEWS, load)
+    : load()
 }
