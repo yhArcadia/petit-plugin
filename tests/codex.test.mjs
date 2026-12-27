@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-21 22:12:13
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:17:18
+ * @LastEditTime: 2026-12-27 18:32:17
  * @FilePath: /petit-plugin/tests/codex.test.mjs
  * @Description: 图鉴数据索引单元测试
  * 
@@ -190,6 +190,9 @@ test("lookupByType distinguishes exact, unique fuzzy, and multi-candidate matche
   const shortPortulacaTypo = lookupByType("flower", "白马齿笕")
   assert.equal(shortPortulacaTypo?.mode, "exact")
   assert.equal(shortPortulacaTypo.entry.name, "白大花马齿苋")
+
+  assert.equal(lookupByType("flower", "马齿见")?.canonical, "大花马齿苋")
+  assert.equal(lookupByType("flower", "白马齿见")?.entry?.name, "白大花马齿苋")
 
   const capped = lookupByType("creature", "虾", { limit: 24 })
   assert.equal(capped?.mode, "multiple")

@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 16:17:00
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:14:46
+ * @LastEditTime: 2026-12-27 18:32:05
  * @FilePath: /petit-plugin/src/codex/aliases.js
  * @Description: 图鉴口语别名表与关键词归一化
  * 
@@ -63,6 +63,8 @@ export const CODEX_ALIASES = Object.freeze({
   马齿苋: "大花马齿苋",
   马齿笕: "大花马齿苋",
   大花马齿笕: "大花马齿苋",
+  马齿见: "大花马齿苋",
+  大花马齿见: "大花马齿苋",
 
   // 星屿区域简称
   禾夏: "禾夏H83区",
@@ -91,8 +93,8 @@ export function resolveCodexAlias(input) {
   if (hit && normalizeCodexKey(hit) !== key) {
     return { raw, canonical: hit, aliased: true }
   }
-  if (raw.includes("马齿笕") || (raw.includes("马齿苋") && !raw.includes("大花马齿苋"))) {
-    let fixed = raw.replace(/马齿笕/g, "马齿苋")
+  if (/马齿[笕见]/.test(raw) || (raw.includes("马齿苋") && !raw.includes("大花马齿苋"))) {
+    let fixed = raw.replace(/马齿[笕见]/g, "马齿苋")
     if (fixed.endsWith("马齿苋") && !fixed.endsWith("大花马齿苋")) {
       fixed = fixed.replace(/马齿苋$/, "大花马齿苋")
     }
