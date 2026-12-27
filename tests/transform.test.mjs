@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:00:25
+ * @LastEditTime: 2026-12-27 18:11:53
  * @FilePath: /petit-plugin/tests/transform.test.mjs
  * @Description: 
  * 
@@ -19,9 +19,17 @@ import {
   groupPricesByCrop,
   groupShopByCode,
   dedupeShopGroups,
-  paginateGroups
+  paginateGroups,
+  groupFeaturedFlowers
 } from "../src/site/transform.js"
-import { shopText, shopStarCodesText } from "../src/render/communityCard.js"
+import {
+  shopText,
+  shopStarCodesText,
+  featuredFlowersCard,
+  featuredFlowersText,
+  workshopCard,
+  workshopText
+} from "../src/render/communityCard.js"
 import { Community } from "../apps/community.js"
 import { HELP_SECTIONS } from "../src/helpSections.js"
 
@@ -212,4 +220,56 @@ test("communityShop sends copyable star codes after image (quoting card on non-Q
     if (prevSegment === undefined) delete globalThis.segment
     else globalThis.segment = prevSegment
   }
+})
+
+test("groupFeaturedFlowers, workshopCard, and new community rules work without colliding with myShop", () => {
+  const comm = new Community()
+  const matchRule = (msg) => comm.rule.find((r) => new RegExp(r.reg, "i").test(msg))?.fnc
+
+  assert.equal(matchRule("p花卉种子"), "featuredFlowers")
+  assert.equal(matchRule("p花卉种子 百合"), "featuredFlowers")
+  assert.equal(matchRule("p特色花卉 冰凌花"), "featuredFlowers")
+  assert.equal(matchRule("p商店 小栖地"), "habitatShop")
+  assert.equal(matchRule("p商店 小栖地 2 椅子"), "habitatShop")
+  assert.equal(matchRule("p社区商店 小栖地"), "habitatShop")
+  assert.equal(matchRule("p小栖地商店"), "habitatShop")
+  assert.equal(matchRule("p谷地工坊"), "planetWorkshop")
+  assert.equal(matchRule("p谷地工坊 花田 2"), "planetWorkshop")
+  assert.equal(matchRule("p星球分享 造景"), "planetWorkshop")
+  // 原有商店规则不受影响
+  assert.equal(matchRule("p商店"), "myShop")
+  assert.equal(matchRule("p商店 VVD7MADJ"), "myShop")
+  assert.equal(matchRule("p社区商店"), "communityShop")
+
+  const grouped = groupFeaturedFlowers([
+    { flower: "百合", star_code: "twny83qh", created_at: "2026-12-27T08:00:00Z" },
+    { flower: "百合", star_code: "TWNY83QH", created_at: "2026-12-27T09:00:00Z" },
+    { flower: "百合", star_code: "ABCD1234", created_at: "2026-12-27T08:30:00Z" },
+    { flower: "风铃草", star_code: "EFGH5678", created_at: "2026-12-27T09:30:00Z" }
+  ])
+  assert.equal(grouped.length, 2)
+  assert.equal(grouped[0].flower, "百合")
+  assert.equal(grouped[0].codes.length, 2)
+  assert.equal(grouped[0].codes[0].code, "TWNY83QH")
+
+  const ffHtml = featuredFlowersCard(grouped)
+  assert.match(ffHtml, /今日特色花卉种子/)
+  assert.match(ffHtml, /TWNY83QH/)
+  assert.match(featuredFlowersText(grouped), /百合（2 个）/)
+
+  const wsItems = [
+    {
+      title: "玄黍（ VEY7JPAT ）",
+      description: "大型杂交花田欢迎参观",
+      uploaderName: "种星人",
+      thumbUrl: "/uploads/sample_thumb.webp",
+      created_at: "2026-12-27T09:00:00Z"
+    }
+  ]
+  const wsHtml = workshopCard(wsItems, { page: 1, totalPages: 2, total: 10, kw: "花田" })
+  assert.match(wsHtml, /谷地工坊 · 花田/)
+  assert.match(wsHtml, /VEY7JPAT/)
+  assert.match(wsHtml, /https:\/\/xbgd\.sanha2333\.cn\/uploads\/sample_thumb\.webp/)
+  assert.match(wsHtml, /p谷地工坊 2 花田/)
+  assert.match(workshopText(wsItems, { page: 1, totalPages: 2, total: 10, kw: "花田" }), /大型杂交花田/)
 })

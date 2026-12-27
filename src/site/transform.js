@@ -1,5 +1,12 @@
-/**
- * 星谷社区纯数据整理函数（价格聚合 / 星空码分组 / 去重 / 分页）
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-26 02:13:53
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 18:10:52
+ * @FilePath: /petit-plugin/src/site/transform.js
+ * @Description: 星谷社区纯数据整理函数（价格聚合 / 星空码分组 / 去重 / 分页）
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
  */
 
 /** 菜价聚合（文本兜底用）：按作物取最高价并降序排列 */
@@ -118,4 +125,27 @@ export function paginateGroups(groups = [], pageSize = 100) {
     count += len
   }
   return pages.filter((p) => p.length)
+}
+
+/** 特色花卉种子按花名分组、组内星空码去重，按数量降序排列 */
+export function groupFeaturedFlowers(items = []) {
+  const map = new Map()
+  for (const it of items || []) {
+    const flower = String(it?.flower || it?.name || "").trim()
+    const code = String(it?.star_code || it?.starCode || "").trim().toUpperCase()
+    if (!flower || !code) continue
+    const at = String(it?.created_at || it?.updated_at || "")
+    if (!map.has(flower)) map.set(flower, new Map())
+    const byCode = map.get(flower)
+    const prev = byCode.get(code)
+    if (!prev || at > prev.at) {
+      byCode.set(code, { code, author: String(it?.author_name || "").trim(), at })
+    }
+  }
+  return [...map.entries()]
+    .map(([flower, byCode]) => {
+      const codes = [...byCode.values()].sort((a, b) => b.at.localeCompare(a.at))
+      return { flower, codes, latestAt: codes[0]?.at || "" }
+    })
+    .sort((a, b) => b.codes.length - a.codes.length || b.latestAt.localeCompare(a.latestAt))
 }

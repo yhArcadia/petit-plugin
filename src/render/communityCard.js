@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:00:09
+ * @LastEditTime: 2026-12-27 18:08:27
  * @FilePath: /petit-plugin/src/render/communityCard.js
  * @Description: 
  * 
@@ -466,7 +466,10 @@ export function shopMarkdown(groups = [], maxCode = 8, maxItem = 8) {
 }
 
 /** 商店图片卡：左侧星空码，右侧带图标的商品网格 */
-export function shopGalleryCard(groups = [], { total = 0, pageTotal = 0, pageHint = "" } = {}) {
+export function shopGalleryCard(
+  groups = [],
+  { total = 0, pageTotal = 0, pageHint = "", title = "格连商店", small = "商店" } = {}
+) {
   const rows = groups
     .map((g) => {
       const items = g.items
@@ -490,14 +493,14 @@ export function shopGalleryCard(groups = [], { total = 0, pageTotal = 0, pageHin
 
   const body = `
   <div class="main">
-    ${hero("格连商店", `${total} 件在售 · ${groups.length} 个星空码${pageTotal && pageTotal !== total ? ` · 本页 ${pageTotal} 件` : ""}`)}
+    ${hero(title, `${total} 件在售 · ${groups.length} 个星空码${pageTotal && pageTotal !== total ? ` · 本页 ${pageTotal} 件` : ""}`)}
     ${rows || `<div class="kcard"><div class="n">暂无商品</div></div>`}
     <div class="footnote">${esc(pageHint || "数据来自星谷社区玩家提交，交易请在游戏内完成")}</div>
   </div>`
 
   return shell({
     title: "星布谷地",
-    small: "商店",
+    small,
     side: `${total} 件在售`,
     scene: "market",
     body,
@@ -579,8 +582,8 @@ const GALLERY_CSS = `
 `
 
 /** 商店纯文本，星空码独占一行 */
-export function shopText(groups = [], pageHint = "") {
-  const lines = ["【格连商店】"]
+export function shopText(groups = [], pageHint = "", title = "格连商店") {
+  const lines = [`【${title}】`]
   for (const g of groups) {
     lines.push("", `${g.code}${g.author ? `　${g.author}` : ""}　${g.items.length} 件`)
     for (const i of g.items) lines.push(`  ${i.name}${i.count > 1 ? ` ×${i.count}` : ""}`)
@@ -590,7 +593,7 @@ export function shopText(groups = [], pageHint = "") {
 }
 
 /** 社区商店出图后附发的可复制纯文本星空码清单（按大写去重） */
-export function shopStarCodesText(groups = [], { page = 1, totalPages = 1, kw = "" } = {}) {
+export function shopStarCodesText(groups = [], { page = 1, totalPages = 1, kw = "", pageCmd = "p社区商店" } = {}) {
   const seen = new Set()
   const rows = []
   for (const g of groups || []) {
@@ -615,7 +618,7 @@ export function shopStarCodesText(groups = [], { page = 1, totalPages = 1, kw = 
   }
   if (totalPages > 1) {
     const next = page < totalPages ? page + 1 : 1
-    lines.push(`翻页：p社区商店 ${next}${kw ? ` ${kw}` : ""}`)
+    lines.push(`翻页：${pageCmd} ${next}${kw ? ` ${kw}` : ""}`)
   }
   return lines.join("\n")
 }
@@ -650,4 +653,217 @@ export function priceRankMarkdown(groups = [], topN = 5) {
   }
   md += "数据来自星谷社区玩家提交，价格以游戏内为准"
   return md
+}
+
+const EXTRA_SITE_CSS = `
+.ff-card{
+  background:var(--pp-paper-pure);
+  border-radius:var(--pp-r-lg);
+  padding:20px 24px;
+  box-shadow:var(--pp-shadow-card), inset 0 0 0 2px rgba(255,250,217,.88);
+  margin-bottom:16px;
+}
+.ff-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  padding:10px 18px;
+  border-radius:16px;
+  background:var(--pp-group-tan);
+  margin-bottom:14px;
+}
+.ff-name{font-size:30px;font-weight:800;color:var(--pp-ink-1)}
+.ff-cnt{font-size:21px;font-weight:700;color:var(--pp-ink-2);font-variant-numeric:tabular-nums}
+.ff-codes{display:flex;flex-wrap:wrap;gap:10px}
+.ff-code{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:8px 18px;
+  border-radius:var(--pp-r-pill);
+  background:var(--pp-charcoal);
+  color:var(--pp-gold);
+  font-size:24px;
+  font-weight:800;
+  letter-spacing:1.2px;
+  font-variant-numeric:tabular-nums;
+}
+.ff-code small{color:rgba(250,248,234,.72);font-size:17px;font-weight:600;letter-spacing:0}
+
+.ws-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}
+.ws-card{
+  background:var(--pp-paper-pure);
+  border-radius:var(--pp-r-lg);
+  overflow:hidden;
+  box-shadow:var(--pp-shadow-card), inset 0 0 0 2px rgba(255,250,217,.88);
+  display:flex;
+  flex-direction:column;
+}
+.ws-cover{
+  width:100%;
+  aspect-ratio:16/9;
+  background:var(--pp-paper-base);
+  overflow:hidden;
+  display:grid;
+  place-items:center;
+  font-size:56px;
+}
+.ws-cover img{width:100%;height:100%;object-fit:cover}
+.ws-bd{padding:18px 22px 20px;flex:1;display:flex;flex-direction:column;gap:10px}
+.ws-title{
+  font-size:28px;
+  font-weight:800;
+  color:var(--pp-ink-1);
+  line-height:1.3;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+.ws-desc{
+  font-size:22px;
+  font-weight:500;
+  color:var(--pp-ink-2);
+  line-height:1.55;
+  display:-webkit-box;
+  -webkit-line-clamp:3;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+.ws-meta{
+  margin-top:auto;
+  padding-top:10px;
+  border-top:2px dotted var(--pp-divider-dot);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  font-size:20px;
+  font-weight:600;
+  color:var(--pp-ink-3);
+}
+.ws-code{
+  padding:4px 12px;
+  border-radius:var(--pp-r-pill);
+  background:var(--pp-charcoal);
+  color:var(--pp-gold);
+  font-size:19px;
+  font-weight:800;
+  letter-spacing:1px;
+  font-variant-numeric:tabular-nums;
+}
+`
+
+/** 特色花卉种子卡片 */
+export function featuredFlowersCard(groups = [], { kw = "" } = {}) {
+  const totalCodes = groups.reduce((n, g) => n + g.codes.length, 0)
+  const blocks = groups
+    .map((g) => {
+      const chips = g.codes
+        .slice(0, 12)
+        .map((c) => `<span class="ff-code">${esc(c.code)}${c.at ? `<small>${esc(fmtTime(c.at))}</small>` : ""}</span>`)
+        .join("")
+      const more = g.codes.length > 12 ? `<span class="chip">等共 ${g.codes.length} 个</span>` : ""
+      return `<div class="ff-card">
+        <div class="ff-head">
+          <span class="ff-name">🌸 ${esc(g.flower)}</span>
+          <span class="ff-cnt">${g.codes.length} 个星空码</span>
+        </div>
+        <div class="ff-codes">${chips}${more}</div>
+      </div>`
+    })
+    .join("")
+
+  const title = kw ? `花卉种子 · ${kw}` : "今日特色花卉种子"
+  const body = `
+  <div class="main">
+    ${hero(title, `共 ${groups.length} 种花卉 · ${totalCodes} 个星空码 · 来自星谷社区玩家分享`)}
+    ${blocks || `<div class="kcard"><div class="n">暂时没有花卉种子记录</div></div>`}
+    <div class="footnote">发「p花卉种子 <花名>」筛选指定花种 · 实际库存以游戏内为准</div>
+  </div>`
+
+  return shell({
+    title: "星布谷地",
+    small: "花卉种子",
+    side: `${groups.length} 种花卉`,
+    scene: "forest",
+    body,
+    width: 1180,
+    extraCss: CSS + EXTRA_SITE_CSS
+  })
+}
+
+export function featuredFlowersText(groups = [], { kw = "" } = {}) {
+  const lines = [`【${kw ? `花卉种子 · ${kw}` : "今日特色花卉种子"}】`]
+  for (const g of groups) {
+    lines.push("", `🌸 ${g.flower}（${g.codes.length} 个）`)
+    lines.push(`  ${g.codes.slice(0, 10).map((c) => c.code).join(" / ")}`)
+  }
+  lines.push("", "数据来自星谷社区玩家提交，实际库存以游戏内为准")
+  return lines.join("\n")
+}
+
+function extractStarCodeFromText(text) {
+  const m = String(text || "").match(/\b([A-Z0-9]{8})\b/)
+  return m ? m[1] : ""
+}
+
+/** 谷地工坊 / 星球分享卡片 */
+export function workshopCard(items = [], { page = 1, totalPages = 1, total = items.length, kw = "" } = {}) {
+  const cards = items
+    .map((it) => {
+      const img = siteUrl(it.thumbUrl || it.originalUrl || "")
+      const who = it.author || it.uploaderName || "匿名星友"
+      const code = extractStarCodeFromText(`${it.title || ""} ${it.description || ""}`)
+      const desc = String(it.description || "").replace(/\r\n/g, "\n").trim()
+      return `<div class="ws-card">
+        <div class="ws-cover">${img ? `<img src="${esc(img)}" alt="">` : "🏝️"}</div>
+        <div class="ws-bd">
+          <div class="ws-title">${esc(it.title || "未命名星球分享")}</div>
+          ${desc ? `<div class="ws-desc">${esc(desc)}</div>` : ""}
+          <div class="ws-meta">
+            <span>${esc(who)}${it.created_at ? ` · ${esc(fmtTime(it.created_at))}` : ""}</span>
+            ${code ? `<span class="ws-code">${esc(code)}</span>` : ""}
+          </div>
+        </div>
+      </div>`
+    })
+    .join("")
+
+  const title = kw ? `谷地工坊 · ${kw}` : "谷地工坊"
+  const pager = totalPages > 1
+    ? `第 ${page}/${totalPages} 页 · 发「p谷地工坊 ${page < totalPages ? page + 1 : 1}${kw ? ` ${kw}` : ""}」翻页`
+    : "发「p谷地工坊 <关键词>」筛选造景 / 花田 / 建筑灵感"
+
+  const body = `
+  <div class="main">
+    ${hero(title, `共 ${total} 条星球分享${totalPages > 1 ? ` · 第 ${page}/${totalPages} 页` : ""}`)}
+    <div class="ws-grid">${cards || `<div class="kcard"><div class="n">暂时没有谷地工坊分享</div></div>`}</div>
+    <div class="footnote">${esc(pager)}</div>
+  </div>`
+
+  return shell({
+    title: "星布谷地",
+    small: "谷地工坊",
+    side: totalPages > 1 ? `第 ${page}/${totalPages} 页` : `共 ${total} 条`,
+    scene: "forest",
+    body,
+    width: 1180,
+    extraCss: CSS + EXTRA_SITE_CSS
+  })
+}
+
+export function workshopText(items = [], { page = 1, totalPages = 1, total = items.length, kw = "" } = {}) {
+  const lines = [`【${kw ? `谷地工坊 · ${kw}` : "谷地工坊"}】共 ${total} 条${totalPages > 1 ? `（第 ${page}/${totalPages} 页）` : ""}`]
+  for (const it of items) {
+    const who = it.author || it.uploaderName || "匿名"
+    const desc = String(it.description || "").replace(/\s+/g, " ").trim().slice(0, 60)
+    lines.push("", `· ${it.title || "未命名"}（${who}）`)
+    if (desc) lines.push(`  ${desc}`)
+  }
+  if (totalPages > 1) {
+    lines.push("", `翻页：p谷地工坊 ${page < totalPages ? page + 1 : 1}${kw ? ` ${kw}` : ""}`)
+  }
+  return lines.join("\n")
 }

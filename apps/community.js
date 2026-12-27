@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 16:54:56
+ * @LastEditTime: 2026-12-27 18:06:42
  * @FilePath: /petit-plugin/apps/community.js
  * @Description: 
  * 
@@ -10,9 +10,12 @@
  */
 
 import { PlanetApp, rule, PREFIX } from "../src/app/base.js"
-import { priceCard, rankCard, activityCard, communityText, priceRankText, shopText, shopGalleryCard, shopStarCodesText } from "../src/render/communityCard.js"
+import {
+  priceCard, rankCard, activityCard, communityText, priceRankText, shopText, shopGalleryCard, shopStarCodesText,
+  featuredFlowersCard, featuredFlowersText, workshopCard, workshopText
+} from "../src/render/communityCard.js"
 import { marketPriceCard, marketText, myMarketCard, myMarketText } from "../src/render/marketCard.js"
-import { vegetablePrices, shopItems, rankings, activities, wantedItems, consignmentItems } from "../src/site/api.js"
+import { vegetablePrices, shopItems, rankings, activities, wantedItems, consignmentItems, featuredFlowers, planetShare } from "../src/site/api.js"
 import {
   publishPrice,
   publishShopItem,
@@ -24,7 +27,7 @@ import {
 import { getStarCode, setStarCode, removeStarCode, isValidStarCode } from "../src/site/starcode.js"
 import { parseShopArgs, parseTeamArgs } from "../src/site/query.js"
 import { resolveCodexAlias } from "../src/codex/aliases.js"
-import { collectPrices, groupPricesByCrop, groupShopByCode, dedupeShopGroups, paginateGroups } from "../src/site/transform.js"
+import { collectPrices, groupPricesByCrop, groupShopByCode, dedupeShopGroups, paginateGroups, groupFeaturedFlowers } from "../src/site/transform.js"
 import { fillIcons } from "../src/site/icons.js"
 import { getHygToken, fetchMarketHomeForAccount, fetchGoodsList } from "../src/mys/marketApi.js"
 import { resolveHygAccount, boundRecord } from "../src/mys/context.js"
@@ -59,6 +62,9 @@ export class Community extends PlanetApp {
         { reg: rule("(?:今日)?菜价(?:榜|排行)(?:\\s+(\\d+))?$"), fnc: "priceRank" },
         { reg: rule("(?:今日)?菜价(?:\\s+(.+))?$"), fnc: "price" },
         { reg: rule("(?:寄售|求购)(?:\\s+(\\S+))?$"), fnc: "tradeList" },
+        { reg: rule("(?:花卉种子|特色花卉)(?:\\s+(.+))?$"), fnc: "featuredFlowers" },
+        { reg: rule("(?:谷地工坊|星球分享)(?:\\s+(.+))?$"), fnc: "planetWorkshop" },
+        { reg: rule("(?:(?:社区)?商店\\s*小栖地|小栖地商店)(?:\\s+(.+))?$"), fnc: "habitatShop" },
         { reg: rule("社区商店(?:\\s+(.+))?$"), fnc: "communityShop" },
         { reg: rule("(?:(?:我的|自己|他的|她的|[Tt][Aa]的|别人|他人)(?:的)?|(?:查看|看))?(?:格[连林])?商店(?:\\s*(.+))?$"), fnc: "myShop" },
         { reg: rule("排行(?:\\s+(\\S+))?$"), fnc: "ranking" },
@@ -432,6 +438,124 @@ export class Community extends PlanetApp {
       log.e(`${label}转发失败：${err?.message || err}`)
       return e.reply(`${label}共 ${data.length} 条`, false, { at: false })
     }
+  }
+
+  /** p花卉种子 [花名] —— 查看星光小站今日特色花卉种子 */
+  async featuredFlowers(e) {
+    if (!this.enabled) return false
+    const m = this.match(e, rule("(?:花卉种子|特色花卉)(?:\\s+(.+))?$"))
+    const rawKw = (m?.[1] || "").trim()
+    const kw = rawKw ? resolveCodexAlias(rawKw).canonical : ""
+
+    let items
+    try {
+      items = await featuredFlowers()
+    } catch (err) {
+      return e.reply(`取花卉种子失败：${err.message}`, false, { at: false })
+    }
+    if (!items.length) return e.reply("暂时没有花卉种子数据。", false, { at: false })
+
+    const filtered = kw
+      ? items.filter((i) => `${i.flower || ""}${i.star_code || ""}`.includes(kw))
+      : items
+    const groups = groupFeaturedFlowers(filtered)
+    if (!groups.length) {
+      return e.reply(`没有找到「${rawKw}」相关的花卉种子。发 p花卉种子 看全部。`, false, { at: false })
+    }
+
+    return this.sendCard(e, featuredFlowersCard(groups, { kw }), {
+      tag: "featured-flowers",
+      text: featuredFlowersText(groups, { kw })
+    })
+  }
+
+  /** p商店 小栖地 [页码] [关键词] —— 查看小栖地相关社区商店商品 */
+  async habitatShop(e) {
+    if (!this.enabled) return false
+    const m = this.match(e, rule("(?:(?:社区)?商店\\s*小栖地|小栖地商店)(?:\\s+(.+))?$"))
+    const { page: pageNo, kw } = parseShopArgs((m?.[1] || "").trim())
+
+    let items
+    try {
+      items = await shopItems(100, { habitat: true, maxPages: 3 })
+    } catch (err) {
+      return e.reply(`取小栖地商店失败：${err.message}`, false, { at: false })
+    }
+    if (!items.length) return e.reply("暂时没有小栖地商店商品。", false, { at: false })
+
+    const data = kw
+      ? items.filter((i) => `${i.item_name || ""}${i.star_code || ""}${i.catalog_category || ""}${i.author_name || ""}`.includes(kw))
+      : items
+    if (!data.length) return e.reply(`没有找到「${kw}」相关的小栖地商品。发 p商店 小栖地 看全部。`, false, { at: false })
+
+    const all = groupShopByCode(data)
+    fillIcons(all)
+    const groups = dedupeShopGroups(all)
+    if (!groups.length) return e.reply("商品去重后为空。", false, { at: false })
+
+    const PAGE_SIZE = 100
+    const pages = paginateGroups(groups, PAGE_SIZE)
+    const page = Math.min(Math.max(1, pageNo), pages.length)
+    const pageGroups = pages[page - 1]
+    const pageTotal = pageGroups.reduce((n, g) => n + g.items.length, 0)
+    const total = groups.reduce((n, g) => n + g.items.length, 0)
+    const pageHint = pages.length > 1 ? `第 ${page}/${pages.length} 页　翻页：p商店 小栖地 <页码>${kw ? ` ${kw}` : ""}` : ""
+
+    const card = shopGalleryCard(pageGroups, {
+      total,
+      pageTotal,
+      pageHint,
+      title: "小栖地商店",
+      small: "小栖地"
+    })
+    const codesText = shopStarCodesText(pageGroups, { page, totalPages: pages.length, kw, pageCmd: "p商店 小栖地" })
+    return this.sendCard(e, card, {
+      tag: "habitat-shop",
+      text: shopText(pageGroups, pageHint, "小栖地商店"),
+      onImageSent: async (sent) => {
+        if (!codesText) return
+        const imgMsgId = extractMessageIds(sent)[0]
+        if (!isQBot(e) && imgMsgId && typeof globalThis.segment?.reply === "function") {
+          try {
+            await e.reply([globalThis.segment.reply(imgMsgId), codesText], false, { at: false })
+            return
+          } catch (err) {
+            log.d(`小栖地商店星空码引用回复失败，改发普通文本：${err?.message || err}`)
+          }
+        }
+        await e.reply(codesText, false, { at: false })
+      }
+    })
+  }
+
+  /** p谷地工坊 [页码] [关键词] —— 浏览与筛选星谷社区星球造景分享 */
+  async planetWorkshop(e) {
+    if (!this.enabled) return false
+    const m = this.match(e, rule("(?:谷地工坊|星球分享)(?:\\s+(.+))?$"))
+    const { page: pageNo, kw } = parseShopArgs((m?.[1] || "").trim())
+
+    let items
+    try {
+      items = await planetShare()
+    } catch (err) {
+      return e.reply(`取谷地工坊失败：${err.message}`, false, { at: false })
+    }
+    if (!items.length) return e.reply("暂时没有谷地工坊分享。", false, { at: false })
+
+    const filtered = kw
+      ? items.filter((i) => `${i.title || ""}${i.description || ""}${i.author || ""}${i.uploaderName || ""}`.includes(kw))
+      : items
+    if (!filtered.length) return e.reply(`没有找到「${kw}」相关的谷地工坊分享。发 p谷地工坊 看全部。`, false, { at: false })
+
+    const PAGE_SIZE = 6
+    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+    const page = Math.min(Math.max(1, pageNo), totalPages)
+    const slice = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+
+    return this.sendCard(e, workshopCard(slice, { page, totalPages, total: filtered.length, kw }), {
+      tag: "planet-workshop",
+      text: workshopText(slice, { page, totalPages, total: filtered.length, kw })
+    })
   }
 
   /** p社区商店 [页码] [关键词] —— 查全服玩家共享的格连商店商品 */

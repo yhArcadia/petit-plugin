@@ -1,3 +1,14 @@
+/*
+ * @Author: wq154  https://github.com/wq154
+ * @Date: 2026-12-26 02:13:53
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 18:09:16
+ * @FilePath: /petit-plugin/src/site/api.js
+ * @Description: 
+ * 
+ * Copyright (c) 2026 by wq154, All Rights Reserved. 
+ */
+
 import { log } from "../utils/logger.js"
 
 /**
@@ -97,28 +108,69 @@ async function getJSON(path, { timeout = 15000, retries = 1 } = {}) {
 
 const listOf = (data) => (Array.isArray(data) ? data : data?.items || data?.tickets || [])
 
-/** 今日菜价，自动翻页拉全量 */
-export async function vegetablePrices(limit = 100, maxPages = 5) {
-  return apiCache.getOrFetch(`veg:${limit}:${maxPages}`, TTL_SHORT, async () => {
-    const out = []
-    for (let page = 1; page <= maxPages; page++) {
-      const d = await getJSON(`/tickets?type=vegetable_price&limit=${limit}&page=${page}`)
-      const items = listOf(d)
-      out.push(...items)
+/**
+ * 通用分页拉取器：
+ *  - 优先识别游标分页（hasMore + nextCursor），内置 seenCursors 防服务端异常死循环
+ *  - 未返回游标时自动回退页码分页（pagination.totalPages）
+ */
+export async function fetchPaginated(
+  basePath,
+  { limit = 100, maxPages = 5, fetcher = getJSON, delayMs = 200 } = {}
+) {
+  const sep = basePath.includes("?") ? "&" : "?"
+  const out = []
+  const seenCursors = new Set()
+  let cursor = ""
+
+  for (let page = 1; page <= maxPages; page++) {
+    const query = cursor
+      ? `${basePath}${sep}limit=${limit}&cursor=${encodeURIComponent(cursor)}`
+      : `${basePath}${sep}limit=${limit}&page=${page}`
+    const d = await fetcher(query)
+    const items = listOf(d)
+    out.push(...items)
+    if (!items.length) break
+
+    const hasCursorMode =
+      d && typeof d === "object" && ("nextCursor" in d || "hasMore" in d)
+    if (hasCursorMode) {
+      const next = d.nextCursor ? String(d.nextCursor) : ""
+      if (!d.hasMore || !next || seenCursors.has(next)) break
+      seenCursors.add(next)
+      cursor = next
+    } else {
       const totalPages = Number(d?.pagination?.totalPages || 1)
-      if (!items.length || page >= totalPages) break
-      await new Promise((r) => setTimeout(r, 250))
+      if (page >= totalPages) break
     }
-    return out
-  })
+
+    if (page < maxPages && delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs))
+    }
+  }
+  return out
 }
 
-/** 商店商品 */
-export async function shopItems(limit = 100) {
-  return apiCache.getOrFetch(`shop:${limit}`, TTL_SHORT, async () => {
-    const d = await getJSON(`/shop/shop/items?limit=${limit}`)
-    return listOf(d)
-  })
+/** 今日菜价（游标/页码自动翻页拉全量） */
+export async function vegetablePrices(limit = 100, maxPages = 6) {
+  return apiCache.getOrFetch(`veg:${limit}:${maxPages}`, TTL_SHORT, () =>
+    fetchPaginated("/tickets?type=vegetable_price", { limit, maxPages })
+  )
+}
+
+/** 商店商品（支持小栖地筛选 habitat=1 与游标翻页） */
+export async function shopItems(limit = 100, { habitat = false, maxPages = 3 } = {}) {
+  const path = habitat ? "/shop/shop/items?habitat=1" : "/shop/shop/items"
+  const key = `shop:${habitat ? "hab" : "all"}:${limit}:${maxPages}`
+  return apiCache.getOrFetch(key, TTL_SHORT, () =>
+    fetchPaginated(path, { limit, maxPages })
+  )
+}
+
+/** 特色花卉种子 */
+export async function featuredFlowers(limit = 100, maxPages = 3) {
+  return apiCache.getOrFetch(`flowers:${limit}:${maxPages}`, TTL_MEDIUM, () =>
+    fetchPaginated("/featured-flowers", { limit, maxPages })
+  )
 }
 
 /** 寄售 */
@@ -175,11 +227,10 @@ export async function teamUp(limit = 60) {
 }
 
 /** 星球分享 / 谷地工坊 */
-export async function planetShare(limit = 60) {
-  return apiCache.getOrFetch(`share:${limit}`, TTL_MEDIUM, async () => {
-    const d = await getJSON(`/planet-share?limit=${limit}`)
-    return listOf(d)
-  })
+export async function planetShare(limit = 60, maxPages = 2) {
+  return apiCache.getOrFetch(`share:${limit}:${maxPages}`, TTL_MEDIUM, () =>
+    fetchPaginated("/planet-share", { limit, maxPages })
+  )
 }
 
 /** 站点相对路径补全为绝对地址 */

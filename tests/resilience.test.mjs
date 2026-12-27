@@ -1,3 +1,13 @@
+/*
+ * @Author: 渔火Arcadia  https://github.com/yhArcadia
+ * @Date: 2026-12-26 02:13:53
+ * @LastEditors: 渔火Arcadia
+ * @LastEditTime: 2026-12-27 18:11:34
+ * @FilePath: /petit-plugin/tests/resilience.test.mjs
+ * @Description: 测试 fetchPaginated 函数的容错性
+ * 
+ * Copyright (c) 2026 by 渔火Arcadia 1761869682@qq.com, All Rights Reserved. 
+ */
 import test from "node:test"
 import assert from "node:assert/strict"
 import fs from "node:fs/promises"
@@ -5,7 +15,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { buildRawUrl, fetchMaaFile } from "../scripts/sync-maapetit.mjs"
-import { createTtlCache } from "../src/site/api.js"
+import { createTtlCache, fetchPaginated } from "../src/site/api.js"
 import {
   cacheKeyFor,
   ensureCachedImage,
@@ -202,4 +212,56 @@ test("imageCache caches valid images locally, rejects non-images, and prunes cle
   } finally {
     await fs.rm(tmpDir, { recursive: true, force: true })
   }
+})
+
+test("fetchPaginated supports cursor pagination with loop guard and falls back to page pagination", async () => {
+  const cursorCalls = []
+  const cursorItems = await fetchPaginated("/shop/shop/items?habitat=1", {
+    limit: 2,
+    maxPages: 5,
+    delayMs: 0,
+    fetcher: async (q) => {
+      cursorCalls.push(q)
+      if (!q.includes("cursor=")) return { items: [{ id: 1 }, { id: 2 }], hasMore: true, nextCursor: "c1" }
+      if (q.includes("cursor=c1")) return { items: [{ id: 3 }, { id: 4 }], hasMore: true, nextCursor: "c2" }
+      return { items: [{ id: 5 }], hasMore: false, nextCursor: null }
+    }
+  })
+  assert.equal(cursorItems.length, 5)
+  assert.deepEqual(cursorCalls, [
+    "/shop/shop/items?habitat=1&limit=2&page=1",
+    "/shop/shop/items?habitat=1&limit=2&cursor=c1",
+    "/shop/shop/items?habitat=1&limit=2&cursor=c2"
+  ])
+
+  let loopCount = 0
+  const loopItems = await fetchPaginated("/tickets?type=vegetable_price", {
+    limit: 2,
+    maxPages: 10,
+    delayMs: 0,
+    fetcher: async () => {
+      loopCount++
+      return { tickets: [{ id: loopCount }], hasMore: true, nextCursor: "same-cursor" }
+    }
+  })
+  assert.equal(loopCount, 2)
+  assert.equal(loopItems.length, 2)
+
+  const pageCalls = []
+  const pageItems = await fetchPaginated("/featured-flowers", {
+    limit: 2,
+    maxPages: 5,
+    delayMs: 0,
+    fetcher: async (q) => {
+      pageCalls.push(q)
+      const p = Number(q.match(/page=(\d+)/)?.[1] || 1)
+      return { items: [{ id: p }], pagination: { page: p, totalPages: 3 } }
+    }
+  })
+  assert.equal(pageItems.length, 3)
+  assert.deepEqual(pageCalls, [
+    "/featured-flowers?limit=2&page=1",
+    "/featured-flowers?limit=2&page=2",
+    "/featured-flowers?limit=2&page=3"
+  ])
 })

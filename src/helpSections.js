@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:14:38
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 17:41:13
+ * @LastEditTime: 2026-12-27 18:07:32
  * @FilePath: /petit-plugin/src/helpSections.js
  * @Description: 帮助卡分类内容：只保留常用指令，冷门指令不占版面
  * 
@@ -52,7 +52,9 @@ export const HELP_SECTIONS = [
       { cmd: "p菜价 [作物]", desc: "官方市集今日菜价" },
       { cmd: "p菜价榜 [前N名]", desc: "最高报价排行" },
       { cmd: "p商店 / p我的商店 [@群友/码]", desc: "官方市集（菜价 / 种子 / 商品）" },
-      { cmd: "p社区商店 [页码] [关键词]", desc: "全服社区商店 / 去重分页" },
+      { cmd: "p社区商店 [页码] [关键词]", desc: "全服社区商店 / p商店 小栖地" },
+      { cmd: "p花卉种子 [花名]", desc: "今日特色花卉种子星空码" },
+      { cmd: "p谷地工坊 [关键词]", desc: "星球造景 / 花田分享" },
       { cmd: "p寄售 / p求购 [物品]", desc: "查看全服寄售 / 求购" },
       { cmd: "p排行", desc: "巨物体型排行；p社区活动 看活动" }
     ]
