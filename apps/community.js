@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-26 02:13:53
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:06:42
+ * @LastEditTime: 2026-12-27 19:58:38
  * @FilePath: /petit-plugin/apps/community.js
  * @Description: 
  * 
@@ -443,186 +443,194 @@ export class Community extends PlanetApp {
   /** p花卉种子 [花名] —— 查看星光小站今日特色花卉种子 */
   async featuredFlowers(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("(?:花卉种子|特色花卉)(?:\\s+(.+))?$"))
-    const rawKw = (m?.[1] || "").trim()
-    const kw = rawKw ? resolveCodexAlias(rawKw).canonical : ""
+    return this.withPendingEmoji(e, async () => {
+      const m = this.match(e, rule("(?:花卉种子|特色花卉)(?:\\s+(.+))?$"))
+      const rawKw = (m?.[1] || "").trim()
+      const kw = rawKw ? resolveCodexAlias(rawKw).canonical : ""
 
-    let items
-    try {
-      items = await featuredFlowers()
-    } catch (err) {
-      return e.reply(`取花卉种子失败：${err.message}`, false, { at: false })
-    }
-    if (!items.length) return e.reply("暂时没有花卉种子数据。", false, { at: false })
+      let items
+      try {
+        items = await featuredFlowers()
+      } catch (err) {
+        return e.reply(`取花卉种子失败：${err.message}`, false, { at: false })
+      }
+      if (!items.length) return e.reply("暂时没有花卉种子数据。", false, { at: false })
 
-    const filtered = kw
-      ? items.filter((i) => `${i.flower || ""}${i.star_code || ""}`.includes(kw))
-      : items
-    const groups = groupFeaturedFlowers(filtered)
-    if (!groups.length) {
-      return e.reply(`没有找到「${rawKw}」相关的花卉种子。发 p花卉种子 看全部。`, false, { at: false })
-    }
+      const filtered = kw
+        ? items.filter((i) => `${i.flower || ""}${i.star_code || ""}`.includes(kw))
+        : items
+      const groups = groupFeaturedFlowers(filtered)
+      if (!groups.length) {
+        return e.reply(`没有找到「${rawKw}」相关的花卉种子。发 p花卉种子 看全部。`, false, { at: false })
+      }
 
-    return this.sendCard(e, featuredFlowersCard(groups, { kw }), {
-      tag: "featured-flowers",
-      text: featuredFlowersText(groups, { kw })
+      return this.sendCard(e, featuredFlowersCard(groups, { kw }), {
+        tag: "featured-flowers",
+        text: featuredFlowersText(groups, { kw })
+      })
     })
   }
 
   /** p商店 小栖地 [页码] [关键词] —— 查看小栖地相关社区商店商品 */
   async habitatShop(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("(?:(?:社区)?商店\\s*小栖地|小栖地商店)(?:\\s+(.+))?$"))
-    const { page: pageNo, kw } = parseShopArgs((m?.[1] || "").trim())
+    return this.withPendingEmoji(e, async () => {
+      const m = this.match(e, rule("(?:(?:社区)?商店\\s*小栖地|小栖地商店)(?:\\s+(.+))?$"))
+      const { page: pageNo, kw } = parseShopArgs((m?.[1] || "").trim())
 
-    let items
-    try {
-      items = await shopItems(100, { habitat: true, maxPages: 3 })
-    } catch (err) {
-      return e.reply(`取小栖地商店失败：${err.message}`, false, { at: false })
-    }
-    if (!items.length) return e.reply("暂时没有小栖地商店商品。", false, { at: false })
-
-    const data = kw
-      ? items.filter((i) => `${i.item_name || ""}${i.star_code || ""}${i.catalog_category || ""}${i.author_name || ""}`.includes(kw))
-      : items
-    if (!data.length) return e.reply(`没有找到「${kw}」相关的小栖地商品。发 p商店 小栖地 看全部。`, false, { at: false })
-
-    const all = groupShopByCode(data)
-    fillIcons(all)
-    const groups = dedupeShopGroups(all)
-    if (!groups.length) return e.reply("商品去重后为空。", false, { at: false })
-
-    const PAGE_SIZE = 100
-    const pages = paginateGroups(groups, PAGE_SIZE)
-    const page = Math.min(Math.max(1, pageNo), pages.length)
-    const pageGroups = pages[page - 1]
-    const pageTotal = pageGroups.reduce((n, g) => n + g.items.length, 0)
-    const total = groups.reduce((n, g) => n + g.items.length, 0)
-    const pageHint = pages.length > 1 ? `第 ${page}/${pages.length} 页　翻页：p商店 小栖地 <页码>${kw ? ` ${kw}` : ""}` : ""
-
-    const card = shopGalleryCard(pageGroups, {
-      total,
-      pageTotal,
-      pageHint,
-      title: "小栖地商店",
-      small: "小栖地"
-    })
-    const codesText = shopStarCodesText(pageGroups, { page, totalPages: pages.length, kw, pageCmd: "p商店 小栖地" })
-    return this.sendCard(e, card, {
-      tag: "habitat-shop",
-      text: shopText(pageGroups, pageHint, "小栖地商店"),
-      onImageSent: async (sent) => {
-        if (!codesText) return
-        const imgMsgId = extractMessageIds(sent)[0]
-        if (!isQBot(e) && imgMsgId && typeof globalThis.segment?.reply === "function") {
-          try {
-            await e.reply([globalThis.segment.reply(imgMsgId), codesText], false, { at: false })
-            return
-          } catch (err) {
-            log.d(`小栖地商店星空码引用回复失败，改发普通文本：${err?.message || err}`)
-          }
-        }
-        await e.reply(codesText, false, { at: false })
+      let items
+      try {
+        items = await shopItems(100, { habitat: true, maxPages: 3 })
+      } catch (err) {
+        return e.reply(`取小栖地商店失败：${err.message}`, false, { at: false })
       }
+      if (!items.length) return e.reply("暂时没有小栖地商店商品。", false, { at: false })
+
+      const data = kw
+        ? items.filter((i) => `${i.item_name || ""}${i.star_code || ""}${i.catalog_category || ""}${i.author_name || ""}`.includes(kw))
+        : items
+      if (!data.length) return e.reply(`没有找到「${kw}」相关的小栖地商品。发 p商店 小栖地 看全部。`, false, { at: false })
+
+      const all = groupShopByCode(data)
+      fillIcons(all)
+      const groups = dedupeShopGroups(all)
+      if (!groups.length) return e.reply("商品去重后为空。", false, { at: false })
+
+      const PAGE_SIZE = 100
+      const pages = paginateGroups(groups, PAGE_SIZE)
+      const page = Math.min(Math.max(1, pageNo), pages.length)
+      const pageGroups = pages[page - 1]
+      const pageTotal = pageGroups.reduce((n, g) => n + g.items.length, 0)
+      const total = groups.reduce((n, g) => n + g.items.length, 0)
+      const pageHint = pages.length > 1 ? `第 ${page}/${pages.length} 页　翻页：p商店 小栖地 <页码>${kw ? ` ${kw}` : ""}` : ""
+
+      const card = shopGalleryCard(pageGroups, {
+        total,
+        pageTotal,
+        pageHint,
+        title: "小栖地商店",
+        small: "小栖地"
+      })
+      const codesText = shopStarCodesText(pageGroups, { page, totalPages: pages.length, kw, pageCmd: "p商店 小栖地" })
+      return this.sendCard(e, card, {
+        tag: "habitat-shop",
+        text: shopText(pageGroups, pageHint, "小栖地商店"),
+        onImageSent: async (sent) => {
+          if (!codesText) return
+          const imgMsgId = extractMessageIds(sent)[0]
+          if (!isQBot(e) && imgMsgId && typeof globalThis.segment?.reply === "function") {
+            try {
+              await e.reply([globalThis.segment.reply(imgMsgId), codesText], false, { at: false })
+              return
+            } catch (err) {
+              log.d(`小栖地商店星空码引用回复失败，改发普通文本：${err?.message || err}`)
+            }
+          }
+          await e.reply(codesText, false, { at: false })
+        }
+      })
     })
   }
 
   /** p谷地工坊 [页码] [关键词] —— 浏览与筛选星谷社区星球造景分享 */
   async planetWorkshop(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("(?:谷地工坊|星球分享)(?:\\s+(.+))?$"))
-    const { page: pageNo, kw } = parseShopArgs((m?.[1] || "").trim())
+    return this.withPendingEmoji(e, async () => {
+      const m = this.match(e, rule("(?:谷地工坊|星球分享)(?:\\s+(.+))?$"))
+      const { page: pageNo, kw } = parseShopArgs((m?.[1] || "").trim())
 
-    let items
-    try {
-      items = await planetShare()
-    } catch (err) {
-      return e.reply(`取谷地工坊失败：${err.message}`, false, { at: false })
-    }
-    if (!items.length) return e.reply("暂时没有谷地工坊分享。", false, { at: false })
+      let items
+      try {
+        items = await planetShare()
+      } catch (err) {
+        return e.reply(`取谷地工坊失败：${err.message}`, false, { at: false })
+      }
+      if (!items.length) return e.reply("暂时没有谷地工坊分享。", false, { at: false })
 
-    const filtered = kw
-      ? items.filter((i) => `${i.title || ""}${i.description || ""}${i.author || ""}${i.uploaderName || ""}`.includes(kw))
-      : items
-    if (!filtered.length) return e.reply(`没有找到「${kw}」相关的谷地工坊分享。发 p谷地工坊 看全部。`, false, { at: false })
+      const filtered = kw
+        ? items.filter((i) => `${i.title || ""}${i.description || ""}${i.author || ""}${i.uploaderName || ""}`.includes(kw))
+        : items
+      if (!filtered.length) return e.reply(`没有找到「${kw}」相关的谷地工坊分享。发 p谷地工坊 看全部。`, false, { at: false })
 
-    const PAGE_SIZE = 6
-    const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
-    const page = Math.min(Math.max(1, pageNo), totalPages)
-    const slice = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+      const PAGE_SIZE = 6
+      const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
+      const page = Math.min(Math.max(1, pageNo), totalPages)
+      const slice = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
 
-    return this.sendCard(e, workshopCard(slice, { page, totalPages, total: filtered.length, kw }), {
-      tag: "planet-workshop",
-      text: workshopText(slice, { page, totalPages, total: filtered.length, kw })
+      return this.sendCard(e, workshopCard(slice, { page, totalPages, total: filtered.length, kw }), {
+        tag: "planet-workshop",
+        text: workshopText(slice, { page, totalPages, total: filtered.length, kw })
+      })
     })
   }
 
   /** p社区商店 [页码] [关键词] —— 查全服玩家共享的格连商店商品 */
   async communityShop(e) {
     if (!this.enabled) return false
-    const m = this.match(e, rule("社区商店(?:\\s+(.+))?$"))
-    const arg = (m?.[1] || "").trim()
-    // 支持「p社区商店 2」「p社区商店 2 关键词」「p社区商店 关键词 2」
-    const { page: pageNo, kw } = parseShopArgs(arg)
+    return this.withPendingEmoji(e, async () => {
+      const m = this.match(e, rule("社区商店(?:\\s+(.+))?$"))
+      const arg = (m?.[1] || "").trim()
+      // 支持「p社区商店 2」「p社区商店 2 关键词」「p社区商店 关键词 2」
+      const { page: pageNo, kw } = parseShopArgs(arg)
 
-    let items
-    try {
-      // 先试官方商品柜全服挂单，有数据就用官方的；无数据时读星光小站社区商店
-      const officialGoods = await this.officialGoods(e)
-      items = officialGoods.length ? officialGoods : await shopItems()
-    } catch (err) {
-      return e.reply(`取社区商店失败：${err.message}`, false, { at: false })
-    }
-    if (!items.length) return e.reply("暂时没有社区商店商品。", false, { at: false })
-
-    // 剔除种子类，只留家具 / 服饰这类能在图鉴里找到图的
-    const isSeed = (i) => /种子|苗$/.test(String(i.item_name || "")) || /种子/.test(String(i.catalog_category || ""))
-    const usable = items.filter((i) => !isSeed(i))
-    const data = kw
-      ? usable.filter((i) => `${i.item_name || ""}${i.star_code || ""}${i.catalog_category || ""}${i.author_name || ""}`.includes(kw))
-      : usable
-    if (!data.length) return e.reply(`没有找到「${kw}」相关的商品。发 p社区商店 看全部。`, false, { at: false })
-
-    // 按星空码分组，补图标，再做全局同名去重
-    const all = groupShopByCode(data)
-    fillIcons(all)
-    const groups = dedupeShopGroups(all)
-
-    if (!groups.length) return e.reply("商品去重后为空。", false, { at: false })
-
-    // 分页：按件数切，不拆散同一个星空码
-    const PAGE_SIZE = 100
-    const pages = paginateGroups(groups, PAGE_SIZE)
-    const page = Math.min(Math.max(1, pageNo), pages.length)
-    const pageGroups = pages[page - 1]
-    const pageTotal = pageGroups.reduce((n, g) => n + g.items.length, 0)
-    const total = groups.reduce((n, g) => n + g.items.length, 0)
-    const pageHint = pages.length > 1 ? `第 ${page}/${pages.length} 页　翻页：p社区商店 <页码>${kw ? ` ${kw}` : ""}` : ""
-
-    // 全适配器统一出商品图卡，出图成功后附发可复制纯文本星空码（优先引用图卡消息）
-    const card = shopGalleryCard(pageGroups, {
-      total,
-      pageTotal,
-      pageHint
-    })
-    const codesText = shopStarCodesText(pageGroups, { page, totalPages: pages.length, kw })
-    return this.sendCard(e, card, {
-      tag: "shop-gallery",
-      text: shopText(pageGroups, pageHint),
-      onImageSent: async (sent) => {
-        if (!codesText) return
-        const imgMsgId = extractMessageIds(sent)[0]
-        if (!isQBot(e) && imgMsgId && typeof globalThis.segment?.reply === "function") {
-          try {
-            await e.reply([globalThis.segment.reply(imgMsgId), codesText], false, { at: false })
-            return
-          } catch (err) {
-            log.d(`社区商店星空码引用回复失败，改发普通文本：${err?.message || err}`)
-          }
-        }
-        await e.reply(codesText, false, { at: false })
+      let items
+      try {
+        // 先试官方商品柜全服挂单，有数据就用官方的；无数据时读星光小站社区商店
+        const officialGoods = await this.officialGoods(e)
+        items = officialGoods.length ? officialGoods : await shopItems()
+      } catch (err) {
+        return e.reply(`取社区商店失败：${err.message}`, false, { at: false })
       }
+      if (!items.length) return e.reply("暂时没有社区商店商品。", false, { at: false })
+
+      // 剔除种子类，只留家具 / 服饰这类能在图鉴里找到图的
+      const isSeed = (i) => /种子|苗$/.test(String(i.item_name || "")) || /种子/.test(String(i.catalog_category || ""))
+      const usable = items.filter((i) => !isSeed(i))
+      const data = kw
+        ? usable.filter((i) => `${i.item_name || ""}${i.star_code || ""}${i.catalog_category || ""}${i.author_name || ""}`.includes(kw))
+        : usable
+      if (!data.length) return e.reply(`没有找到「${kw}」相关的商品。发 p社区商店 看全部。`, false, { at: false })
+
+      // 按星空码分组，补图标，再做全局同名去重
+      const all = groupShopByCode(data)
+      fillIcons(all)
+      const groups = dedupeShopGroups(all)
+
+      if (!groups.length) return e.reply("商品去重后为空。", false, { at: false })
+
+      // 分页：按件数切，不拆散同一个星空码
+      const PAGE_SIZE = 100
+      const pages = paginateGroups(groups, PAGE_SIZE)
+      const page = Math.min(Math.max(1, pageNo), pages.length)
+      const pageGroups = pages[page - 1]
+      const pageTotal = pageGroups.reduce((n, g) => n + g.items.length, 0)
+      const total = groups.reduce((n, g) => n + g.items.length, 0)
+      const pageHint = pages.length > 1 ? `第 ${page}/${pages.length} 页　翻页：p社区商店 <页码>${kw ? ` ${kw}` : ""}` : ""
+
+      // 全适配器统一出商品图卡，出图成功后附发可复制纯文本星空码（优先引用图卡消息）
+      const card = shopGalleryCard(pageGroups, {
+        total,
+        pageTotal,
+        pageHint
+      })
+      const codesText = shopStarCodesText(pageGroups, { page, totalPages: pages.length, kw })
+      return this.sendCard(e, card, {
+        tag: "shop-gallery",
+        text: shopText(pageGroups, pageHint),
+        onImageSent: async (sent) => {
+          if (!codesText) return
+          const imgMsgId = extractMessageIds(sent)[0]
+          if (!isQBot(e) && imgMsgId && typeof globalThis.segment?.reply === "function") {
+            try {
+              await e.reply([globalThis.segment.reply(imgMsgId), codesText], false, { at: false })
+              return
+            } catch (err) {
+              log.d(`社区商店星空码引用回复失败，改发普通文本：${err?.message || err}`)
+            }
+          }
+          await e.reply(codesText, false, { at: false })
+        }
+      })
     })
   }
 

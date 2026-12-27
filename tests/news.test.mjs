@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 19:37:31
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 19:45:16
+ * @LastEditTime: 2026-12-27 19:59:24
  * @FilePath: /petit-plugin/tests/news.test.mjs
  * @Description: 米游社公开资讯与群级定时提醒单元测试
  * 
@@ -161,4 +161,39 @@ test("News app rules and parseReminderTarget match expected commands", () => {
   assert.equal(matchRule("p提醒"), "reminderStatus")
   assert.equal(matchRule("p开启提醒 公告"), "toggleReminder")
   assert.equal(matchRule("p关闭提醒 全部"), "toggleReminder")
+})
+
+test("PlanetApp.withPendingEmoji sticks TEA before slow work, dedups nested calls, and removes it after", async () => {
+  const app = new News()
+  const calls = []
+  const e = {
+    isGroup: true,
+    group_id: 123456,
+    seq: 99,
+    group: {
+      setReaction: async (seq, id) => {
+        calls.push(["set", seq, id])
+        return { retcode: 0 }
+      },
+      delReaction: async (seq, id) => {
+        calls.push(["del", seq, id])
+        return { retcode: 0 }
+      }
+    }
+  }
+
+  await app.withPendingEmoji(e, async () => {
+    // 嵌套调用不应重复贴表情
+    await app.withPendingEmoji(e, async () => {
+      calls.push(["work"])
+    })
+  })
+  // 等待 finally 里的 fire-and-forget delMsgEmojiLike 微任务完成
+  await new Promise((r) => setTimeout(r, 10))
+  assert.deepEqual(calls, [
+    ["set", 99, 171],
+    ["work"],
+    ["del", 99, 171]
+  ])
+  assert.equal(e._petitPendingEmoji, undefined)
 })

@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-21 19:13:50
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:16:26
+ * @LastEditTime: 2026-12-27 19:59:15
  * @FilePath: /petit-plugin/src/app/base.js
  * @Description: 
  * 
@@ -14,6 +14,7 @@ import { getCfg } from "../config/config.js"
 import { shoot, cacheGet, cacheSet } from "../render/shoot.js"
 import { emptyCard } from "../render/cards.js"
 import { log } from "../utils/logger.js"
+import { EMOJI, setMsgEmojiLike, delMsgEmojiLike } from "../utils/message.js"
 
 /** 指令前缀：p / planet / #星布 / #星布谷地 / #星谷 / #杏鲍菇 */
 export const PREFIX = String.raw`^(?:p(?![A-Za-z])|P(?![A-Za-z])|planet(?![A-Za-z])|Planet(?![A-Za-z])|#星布谷地|#星布|#星谷|#杏鲍菇)`
@@ -61,16 +62,34 @@ export class PlanetApp extends plugin {
     return this.rawMsg(e).match(re)
   }
 
+  /** 耗时操作过渡态贴表情：开始前贴表情，结束（含异常）自动撤销，并与 sendCard 去重联动 */
+  async withPendingEmoji(e, fn, emoji = EMOJI.TEA) {
+    if (!e || e._petitPendingEmoji) return fn()
+    const reacted = await setMsgEmojiLike(e, emoji)
+    if (reacted) e._petitPendingEmoji = emoji
+    try {
+      return await fn()
+    } finally {
+      if (reacted) {
+        delete e._petitPendingEmoji
+        void delMsgEmojiLike(e, emoji)
+      }
+    }
+  }
+
   /**
    * 出图；渲染失败按配置回退文本
    * @param {object} e 事件
    * @param {string} html 完整 HTML
-   * @param {{tag?:string, text?:string, quote?:boolean}} opts
+   * @param {{tag?:string, text?:string, quote?:boolean, reaction?:boolean}} opts
    */
   async sendCard(e, html, opts = {}) {
     const cfg = this.conf?.render || {}
     const tag = opts.tag || "card"
     if (cfg.enabled !== false) {
+      const useReaction = opts.reaction !== false && e && !e._petitPendingEmoji
+      const reacted = useReaction ? await setMsgEmojiLike(e, EMOJI.TEA) : false
+      if (reacted) e._petitPendingEmoji = EMOJI.TEA
       try {
         let buf = null
         if (cfg.cache) {
@@ -100,6 +119,11 @@ export class PlanetApp extends plugin {
         }
       } catch (err) {
         log.e(`卡片发送失败：${err?.message || err}`)
+      } finally {
+        if (reacted) {
+          delete e._petitPendingEmoji
+          void delMsgEmojiLike(e, EMOJI.TEA)
+        }
       }
       if (cfg.fallbackText === false) return false
     }
@@ -112,6 +136,7 @@ export class PlanetApp extends plugin {
     const names = (suggestions || []).map((s) => (typeof s === "string" ? s : s?.name)).filter(Boolean)
     return this.sendCard(e, emptyCard({ title, message, suggestions }), {
       tag: "empty",
+      reaction: false,
       text: text || `${title}${names.length ? `\n你可能想找：${names.join(" / ")}` : ""}`
     })
   }

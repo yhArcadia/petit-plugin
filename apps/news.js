@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 19:37:00
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 19:43:00
+ * @LastEditTime: 2026-12-27 19:58:48
  * @FilePath: /petit-plugin/apps/news.js
  * @Description: 免 Cookie 米游社星布谷地公开资讯与群级定时提醒
  * 
@@ -73,19 +73,21 @@ export class News extends PlanetApp {
 
   async sendPosts(e, { kind, title, loader }) {
     if (!this.enabled) return false
-    let posts
-    try {
-      posts = await loader()
-    } catch (err) {
-      log.w(`拉取${title}失败：${err?.message || err}`)
-      return this.sendEmpty(e, `获取${title}失败`, `米游社公开接口暂时不可用：${err?.message || err}`)
-    }
-    if (!posts?.length) {
-      return this.sendEmpty(e, `暂时没有${title}`, "稍后再试吧。")
-    }
-    return this.sendCard(e, newsListCard({ kind, title, posts }), {
-      tag: `bbs-${kind}`,
-      text: newsListText({ title, posts })
+    return this.withPendingEmoji(e, async () => {
+      let posts
+      try {
+        posts = await loader()
+      } catch (err) {
+        log.w(`拉取${title}失败：${err?.message || err}`)
+        return this.sendEmpty(e, `获取${title}失败`, `米游社公开接口暂时不可用：${err?.message || err}`)
+      }
+      if (!posts?.length) {
+        return this.sendEmpty(e, `暂时没有${title}`, "稍后再试吧。")
+      }
+      return this.sendCard(e, newsListCard({ kind, title, posts }), {
+        tag: `bbs-${kind}`,
+        text: newsListText({ title, posts })
+      })
     })
   }
 
