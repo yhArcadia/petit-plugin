@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 01:23:27
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:58:12
+ * @LastEditTime: 2026-12-27 19:11:32
  * @FilePath: /petit-plugin/tests/codexCard.test.mjs
  * @Description: 图鉴卡片渲染单元测试
  * 
@@ -267,6 +267,17 @@ test("flower crossbreed SVG graph renders full family tree and focused single-fl
     recipes: familyCrossbreeds("向日葵")
   })
   assert.match(sunflowerSvg, /×2/)
+
+  // 大花马齿苋自动布局寻优：霞粉(奶桃×2)应排在绮霞(黄+奶桃)上方，消除底部金线穿越 ×2 曲线
+  const portulaca = fams.find((f) => f.name === "大花马齿苋")
+  assert.ok(portulaca)
+  const pSvg = renderFlowerCrossbreedSvg({ flowers: portulaca.items, recipes: familyCrossbreeds("大花马齿苋") })
+  const yOf = (name) => {
+    const m = pSvg.match(new RegExp(`<text x="[\\d.]+" y="([\\d.]+)"[^>]*>${name}<\\/text>`))
+    return m ? Number(m[1]) : NaN
+  }
+  assert.ok(yOf("霞粉大花马齿苋") < yOf("绮霞大花马齿苋"), "霞粉应排在绮霞上方以消除底部金线穿越")
+  assert.ok(yOf("白大花马齿苋") < yOf("紫大花马齿苋") && yOf("紫大花马齿苋") < yOf("黄大花马齿苋"))
 })
 
 test("starsea 36-island pure SVG map cards render overview and single-island highlight", () => {

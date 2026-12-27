@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-27 18:38:26
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-27 18:57:46
+ * @LastEditTime: 2026-12-27 19:10:48
  * @FilePath: /petit-plugin/src/render/flowerGraph.js
  * @Description: 花卉杂交树状流程图
  *
@@ -96,15 +96,144 @@ function roundedPolylinePath(points, radius = 14) {
 
 /** 相邻列柔滑 S 曲线 */
 function smoothCurvePath(x1, y1, x2, y2) {
-  const dx = Math.max(24, (x2 - x1) * 0.55)
+  const dx = Math.max(20, (x2 - x1) * 0.5)
   return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)} ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`
+}
+
+/** 生成小数组的全排列（单列最多 4 个节点，24 种排列以内直接精确寻优） */
+function permutations(arr) {
+  if (arr.length <= 1) return [arr]
+  if (arr.length > 5) return [arr]
+  const out = []
+  for (let i = 0; i < arr.length; i++) {
+    const rest = [...arr.slice(0, i), ...arr.slice(i + 1)]
+    for (const p of permutations(rest)) out.push([arr[i], ...p])
+  }
+  return out
+}
+
+/**
+ * 为各品质列计算最优上下排序，尽量消除连线交叉并让亲本与子代就近对齐。
+ * 花卉每列通常只有 1～3 个节点，逐列贪心 + 双向迭代即可瞬间求得极佳布局。
+ */
+function optimizeColumnOrder(activeCols, recipes) {
+  const colPosOf = new Map()
+  activeCols.forEach((c, ci) => {
+    for (const n of c.list) colPosOf.set(n, ci)
+  })
+
+  // 构造每条有向边 (from -> to)
+  const edges = []
+  for (const r of recipes) {
+    const parents = r.parent1 === r.parent2 ? [r.parent1] : [r.parent1, r.parent2]
+    for (const p of parents) {
+      if (colPosOf.has(p) && colPosOf.has(r.result)) {
+        edges.push({ from: p, to: r.result, cFrom: colPosOf.get(p), cTo: colPosOf.get(r.result) })
+      }
+    }
+  }
+
+  // 生成每列的候选排列（小规模下直接联合枚举精确求全局最优）
+  const colPerms = activeCols.map((c) => permutations(c.list))
+  const totalCombos = colPerms.reduce((acc, p) => acc * p.length, 1)
+
+  const scoreLayout = (lists) => {
+    // 归一化纵向位置 [0, 1]（单节点居中 0.5）
+    const yNorm = new Map()
+    const rowIdxMap = new Map()
+    lists.forEach((list) => {
+      list.forEach((name, ri) => {
+        rowIdxMap.set(name, ri)
+        yNorm.set(name, list.length === 1 ? 0.5 : ri / (list.length - 1))
+      })
+    })
+
+    let crossings = 0
+    // 1) 相邻列连线两两交叉惩罚
+    const bySpan = new Map()
+    for (const e of edges) {
+      if (e.cTo - e.cFrom === 1) {
+        const k = e.cFrom
+        if (!bySpan.has(k)) bySpan.set(k, [])
+        bySpan.get(k).push(e)
+      }
+    }
+    for (const group of bySpan.values()) {
+      for (let i = 0; i < group.length; i++) {
+        for (let j = i + 1; j < group.length; j++) {
+          const a = group[i]
+          const b = group[j]
+          if (a.from === b.from || a.to === b.to) continue
+          const dyFrom = yNorm.get(a.from) - yNorm.get(b.from)
+          const dyTo = yNorm.get(a.to) - yNorm.get(b.to)
+          if (dyFrom * dyTo < 0) crossings += 10
+        }
+      }
+    }
+
+    // 2) 跨列外轨连线穿越同列兄弟节点惩罚：
+    //    若某花走顶部外轨（rowIdx < len/2），则其目标结果应尽量靠上（避免穿过多条下方曲线）；
+    //    若某花走底部外轨（rowIdx >= len/2），则其目标结果应尽量靠下（避免穿过多条上方曲线）。
+    let skipPenalty = 0
+    for (const e of edges) {
+      if (e.cTo - e.cFrom > 1) {
+        const fromList = lists[e.cFrom]
+        const toList = lists[e.cTo]
+        const useTop = rowIdxMap.get(e.from) < fromList.length / 2
+        const toRow = rowIdxMap.get(e.to)
+        if (useTop) {
+          // 顶部外轨落到越靠下的节点，穿越的同列曲线越多
+          skipPenalty += toRow * 8
+          // 顶部外轨最好从该列最上方出发，避免绕过同列上方节点
+          skipPenalty += rowIdxMap.get(e.from) * 4
+        } else {
+          // 底部外轨落到越靠上的节点，穿越的同列曲线越多
+          skipPenalty += (toList.length - 1 - toRow) * 8
+          // 底部外轨最好从该列最下方出发
+          skipPenalty += (fromList.length - 1 - rowIdxMap.get(e.from)) * 4
+        }
+      }
+    }
+
+    // 3) 亲本与子代纵向距离总和（保持整体平顺、少折返）
+    let dist = 0
+    for (const e of edges) {
+      dist += Math.abs(yNorm.get(e.from) - yNorm.get(e.to))
+    }
+
+    return crossings + skipPenalty + dist
+  }
+
+  if (totalCombos <= 2000) {
+    let bestScore = Infinity
+    let bestLists = activeCols.map((c) => c.list)
+    const cur = new Array(activeCols.length)
+    const dfs = (ci) => {
+      if (ci === activeCols.length) {
+        const s = scoreLayout(cur)
+        if (s < bestScore) {
+          bestScore = s
+          bestLists = cur.map((l) => [...l])
+        }
+        return
+      }
+      for (const perm of colPerms[ci]) {
+        cur[ci] = perm
+        dfs(ci + 1)
+      }
+    }
+    dfs(0)
+    activeCols.forEach((c, ci) => {
+      c.list = bestLists[ci]
+    })
+  }
 }
 
 /**
  * 渲染纯内联 SVG 花卉杂交树状流程图
- * - 相邻列：柔滑 S 形贝塞尔曲线，同节点多出线自动微错开端口
- * - 跨列连线（如 C → A / C → S）：自动走顶部或底部专属圆角外轨通道，绝不穿越中间列节点
- * - 交叉处带纸面底色护边，层次清晰不打结
+ * - 自动优化各品质列节点顺序，尽量消除连线交叉并就近对齐
+ * - 出线端口与汇合入线端口均按实际纵向来向排序，杜绝进出口自交打结
+ * - 跨列连线（如 C → A / C → S）按跨度分层走顶部或底部圆角外轨，不穿越中间节点
  */
 export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusName = "" } = {}) {
   if (!Array.isArray(recipes) || !recipes.length) return ""
@@ -139,34 +268,55 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
     .filter((c) => c.list.length > 0)
   if (!activeCols.length) return ""
 
-  // 统计是否存在跨列连线，以便为顶部/底部外轨预留专属通道高度
+  // 自动寻优各列上下顺序，最小化连线交叉与外轨穿越
+  optimizeColumnOrder(activeCols, recipes)
+
   const colPosOf = new Map()
   activeCols.forEach((c, ci) => {
     for (const n of c.list) colPosOf.set(n, ci)
   })
-  let topSkipCount = 0
-  let botSkipCount = 0
-  for (const r of recipes) {
+
+  // 预分类所有跨列 / 反向外轨边，并按跨度排序（长跨度走更外层轨道，嵌套零交叉）
+  const topSkipKeys = []
+  const botSkipKeys = []
+  const edgeKey = (ri, pName) => `${ri}:${pName}`
+
+  recipes.forEach((r, ri) => {
     const rc = colPosOf.get(r.result) ?? 0
-    for (const p of r.parent1 === r.parent2 ? [r.parent1] : [r.parent1, r.parent2]) {
+    const parents = r.parent1 === r.parent2 ? [r.parent1] : [r.parent1, r.parent2]
+    for (const p of parents) {
       const pc = colPosOf.get(p) ?? 0
-      if (rc - pc > 1) {
+      const colDiff = rc - pc
+      if (colDiff > 1) {
         const colList = activeCols[pc].list
         const pIdx = colList.indexOf(p)
-        if (pIdx < colList.length / 2) topSkipCount++
-        else botSkipCount++
+        const rec = { key: edgeKey(ri, p), span: colDiff, pc, rc }
+        if (pIdx < colList.length / 2) topSkipKeys.push(rec)
+        else botSkipKeys.push(rec)
+      } else if (colDiff <= 0) {
+        botSkipKeys.push({ key: edgeKey(ri, p), span: 99, pc, rc })
       }
     }
-  }
+  })
+
+  // 长跨度排在更外层（index 0 = 最外层），起点靠左优先拐弯、终点靠右最后汇入，避免同源多条外轨互相交叉
+  topSkipKeys.sort((a, b) => b.span - a.span || a.pc - b.pc || b.rc - a.rc)
+  botSkipKeys.sort((a, b) => b.span - a.span || a.pc - b.pc || b.rc - a.rc)
+
+  const topLaneOf = new Map(topSkipKeys.map((x, i) => [x.key, i]))
+  const botLaneOf = new Map(botSkipKeys.map((x, i) => [x.key, i]))
+  const topSkipCount = topSkipKeys.length
+  const botSkipCount = botSkipKeys.length
 
   const W = 1040
   const PAD_X = 26
   const HEADER_H = 52
-  const TOP_TRACK_H = topSkipCount ? 16 + topSkipCount * 15 : 8
-  const BOT_TRACK_H = botSkipCount ? 22 + botSkipCount * 15 : 20
+  const LANE_STEP = 16
+  const TOP_TRACK_H = topSkipCount ? 18 + topSkipCount * LANE_STEP : 10
+  const BOT_TRACK_H = botSkipCount ? 24 + botSkipCount * LANE_STEP : 22
   const NODE_W = activeCols.length >= 4 ? 166 : 200
   const NODE_H = 46
-  const ROW_GAP = 26
+  const ROW_GAP = 28
   const maxRows = Math.max(...activeCols.map((c) => c.list.length))
   const contentH = maxRows * NODE_H + Math.max(0, maxRows - 1) * ROW_GAP
   const CONTENT_TOP = HEADER_H + TOP_TRACK_H
@@ -198,24 +348,106 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
     })
   })
 
-  // 统计每个节点的出边总数，用于优雅错开起点 Y（避免重叠）
-  const outTotal = new Map()
-  const outUsed = new Map()
-  for (const r of recipes) {
-    const parents = r.parent1 === r.parent2 ? [r.parent1] : [r.parent1, r.parent2]
-    for (const p of parents) outTotal.set(p, (outTotal.get(p) || 0) + 1)
+  // 第一遍：构造所有连线描述符（先确定轨道 Y、来向 Y，再按纵向顺序分配进出口端口）
+  const edgePlans = []
+  const recipePlans = []
+  recipes.forEach((r, ri) => {
+    const p1 = pos.get(r.parent1)
+    const p2 = pos.get(r.parent2)
+    const res = pos.get(r.result)
+    if (!p1 || !p2 || !res) return
+
+    const resMeta = GRADE_META[res.gradeIdx] || GRADE_META[1]
+    const isFocusEdge =
+      !focusName || r.result === focusName || r.parent1 === focusName || r.parent2 === focusName
+    const stroke = isFocusEdge ? resMeta.color : "#cfc9b4"
+    const opacity = isFocusEdge ? "0.95" : "0.42"
+    const strokeW = isFocusEdge ? "2.8" : "2"
+
+    const jx = res.left - 38
+    const jy = res.cy
+    const sameParent = r.parent1 === r.parent2
+    const parents = sameParent ? [r.parent1] : [r.parent1, r.parent2]
+
+    const inEdges = parents.map((pName) => {
+      const from = pos.get(pName)
+      const colDiff = res.colIdx - from.colIdx
+      const k = edgeKey(ri, pName)
+      let kind = "direct"
+      let laneIdx = 0
+      let laneY = jy
+      if (colDiff > 1) {
+        if (topLaneOf.has(k)) {
+          kind = "top-skip"
+          laneIdx = topLaneOf.get(k)
+          // index 0 在最上方（外层），更大 index 靠近内容区（内层）
+          laneY = HEADER_H + 12 + laneIdx * LANE_STEP
+        } else {
+          kind = "bot-skip"
+          laneIdx = botLaneOf.get(k) ?? 0
+          // index 0 在最下方（外层），更大 index 靠近内容区（内层）
+          laneY = CONTENT_TOP + contentH + 16 + (botSkipCount - 1 - laneIdx) * LANE_STEP
+        }
+      } else if (colDiff <= 0) {
+        kind = "back"
+        laneIdx = botLaneOf.get(k) ?? 0
+        laneY = CONTENT_TOP + contentH + 16 + (botSkipCount - 1 - laneIdx) * LANE_STEP
+      }
+
+      const approachY = kind === "direct" ? from.cy : laneY
+      const exitGoalY = kind === "direct" ? jy : laneY
+      const plan = {
+        ri,
+        pName,
+        from,
+        res,
+        jx,
+        jy,
+        kind,
+        laneIdx,
+        laneY,
+        approachY,
+        exitGoalY,
+        stroke,
+        opacity,
+        strokeW,
+        startY: from.cy,
+        targetY: jy
+      }
+      edgePlans.push(plan)
+      return plan
+    })
+
+    // 按实际来向（approachY 从上到下）分配汇合点上下入线端口，彻底避免两条入线在 + 号前打叉
+    if (!sameParent && inEdges.length === 2) {
+      const sortedIn = [...inEdges].sort((a, b) => a.approachY - b.approachY)
+      sortedIn[0].targetY = jy - 5
+      sortedIn[1].targetY = jy + 5
+    }
+
+    recipePlans.push({ r, res, jx, jy, sameParent, isFocusEdge, stroke, opacity, strokeW })
+  })
+
+  // 按出线目标方向（exitGoalY 从上到下）分配每个节点右侧出线端口，杜绝出门即交叉
+  const outByNode = new Map()
+  for (const ep of edgePlans) {
+    if (ep.kind === "back") continue
+    if (!outByNode.has(ep.pName)) outByNode.set(ep.pName, [])
+    outByNode.get(ep.pName).push(ep)
   }
-  const nextOutY = (name, baseCy) => {
-    const total = outTotal.get(name) || 1
-    const idx = outUsed.get(name) || 0
-    outUsed.set(name, idx + 1)
-    if (total <= 1) return baseCy
-    const spread = Math.min(18, (total - 1) * 7)
-    return baseCy - spread / 2 + (spread * idx) / (total - 1)
+  for (const [pName, list] of outByNode) {
+    const node = pos.get(pName)
+    list.sort((a, b) => a.exitGoalY - b.exitGoalY || a.targetY - b.targetY)
+    if (list.length === 1) {
+      list[0].startY = node.cy
+    } else {
+      const spread = Math.min(22, (list.length - 1) * 8)
+      list.forEach((ep, i) => {
+        ep.startY = node.cy - spread / 2 + (spread * i) / (list.length - 1)
+      })
+    }
   }
 
-  let topLane = 0
-  let botLane = 0
   const skipEdgesSvg = []
   const directEdgesSvg = []
   const junctionsSvg = []
@@ -229,73 +461,46 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
     )
   }
 
-  recipes.forEach((r) => {
-    const p1 = pos.get(r.parent1)
-    const p2 = pos.get(r.parent2)
-    const res = pos.get(r.result)
-    if (!p1 || !p2 || !res) return
+  for (const ep of edgePlans) {
+    const startX = ep.from.right
+    const endX = ep.jx - 11
+    if (ep.kind === "direct") {
+      const d = smoothCurvePath(startX, ep.startY, endX, ep.targetY)
+      emitEdge(directEdgesSvg, d, ep.stroke, ep.strokeW, ep.opacity)
+    } else if (ep.kind === "top-skip" || ep.kind === "bot-skip") {
+      // 外层轨道（laneIdx 小）更早垂直拐弯、更晚汇入，形成平行不交叉的嵌套总线
+      const exitX = startX + 16 + ep.laneIdx * 10
+      const enterX = ep.jx - 22 - ep.laneIdx * 8
+      const d = roundedPolylinePath(
+        [
+          [startX, ep.startY],
+          [exitX, ep.startY],
+          [exitX, ep.laneY],
+          [enterX, ep.laneY],
+          [enterX, ep.targetY],
+          [endX, ep.targetY]
+        ],
+        13
+      )
+      emitEdge(skipEdgesSvg, d, ep.stroke, ep.strokeW, ep.opacity)
+    } else {
+      const enterX = ep.jx - 22 - ep.laneIdx * 8
+      const d = roundedPolylinePath(
+        [
+          [ep.from.cx, ep.from.y + NODE_H],
+          [ep.from.cx, ep.laneY],
+          [enterX, ep.laneY],
+          [enterX, ep.targetY],
+          [endX, ep.targetY]
+        ],
+        12
+      )
+      emitEdge(skipEdgesSvg, d, ep.stroke, ep.strokeW, ep.opacity, true)
+    }
+  }
 
-    const resMeta = GRADE_META[res.gradeIdx] || GRADE_META[1]
-    const isFocusEdge =
-      !focusName || r.result === focusName || r.parent1 === focusName || r.parent2 === focusName
-    const stroke = isFocusEdge ? resMeta.color : "#cfc9b4"
-    const opacity = isFocusEdge ? "0.95" : "0.42"
-    const strokeW = isFocusEdge ? "2.8" : "2"
-
-    const jx = res.left - 36
-    const jy = res.cy
-    const sameParent = r.parent1 === r.parent2
-    const parents = sameParent ? [r.parent1] : [r.parent1, r.parent2]
-
-    parents.forEach((pName, pi) => {
-      const from = pos.get(pName)
-      const startX = from.right
-      const startY = nextOutY(pName, from.cy)
-      const targetY = sameParent ? jy : jy + (pi === 0 ? -4 : 4)
-      const colDiff = res.colIdx - from.colIdx
-
-      if (colDiff === 1) {
-        // 相邻列：柔滑 S 曲线
-        const d = smoothCurvePath(startX, startY, jx - 10, targetY)
-        emitEdge(directEdgesSvg, d, stroke, strokeW, opacity)
-      } else if (colDiff > 1) {
-        // 跨列连线：走顶部或底部专属圆角外轨，完全避开中间列节点
-        const useTop = from.rowIdx < from.colLen / 2
-        const laneY = useTop
-          ? HEADER_H + 10 + topLane++ * 14
-          : CONTENT_TOP + contentH + 14 + botLane++ * 14
-        const exitX = startX + 16 + (useTop ? topLane : botLane) * 5
-        const enterX = jx - 24 - (useTop ? topLane : botLane) * 4
-        const d = roundedPolylinePath(
-          [
-            [startX, startY],
-            [exitX, startY],
-            [exitX, laneY],
-            [enterX, laneY],
-            [enterX, targetY],
-            [jx - 10, targetY]
-          ],
-          14
-        )
-        emitEdge(skipEdgesSvg, d, stroke, strokeW, opacity)
-      } else {
-        // 同列或反向兜底：走底部外轨虚线
-        const laneY = CONTENT_TOP + contentH + 14 + botLane++ * 14
-        const d = roundedPolylinePath(
-          [
-            [from.cx, from.y + NODE_H],
-            [from.cx, laneY],
-            [jx - 22, laneY],
-            [jx - 22, targetY],
-            [jx - 10, targetY]
-          ],
-          12
-        )
-        emitEdge(skipEdgesSvg, d, stroke, strokeW, opacity, true)
-      }
-    })
-
-    // 汇合点到结果节点的短箭头线
+  for (const rp of recipePlans) {
+    const { res, jx, jy, sameParent, isFocusEdge, stroke, opacity, strokeW } = rp
     directEdgesSvg.push(
       `<path d="M ${jx + 11} ${jy} H ${res.left - 7}" fill="none" stroke="${stroke}" stroke-width="${strokeW}" stroke-linecap="round" opacity="${opacity}"/>`,
       `<polygon points="${res.left - 1},${jy} ${res.left - 9},${jy - 4.8} ${res.left - 9},${jy + 4.8}" fill="${stroke}" opacity="${opacity}"/>`
@@ -309,7 +514,7 @@ export function renderFlowerCrossbreedSvg({ flowers = [], recipes = [], focusNam
       `<circle cx="${jx}" cy="${jy}" r="11" fill="${jBg}" stroke="#faf8ea" stroke-width="2"/>`,
       `<text x="${jx}" y="${jy + 0.5}" text-anchor="middle" dominant-baseline="central" fill="${jFg}" font-size="${fontSize}" font-weight="800">${sym}</text>`
     )
-  })
+  }
 
   const colHeadersSvg = colXList
     .map(
