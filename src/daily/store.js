@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 02:15:48
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-26 23:40:51
+ * @LastEditTime: 2026-12-28 00:49:57
  * @FilePath: /petit-plugin/src/daily/store.js
  * @Description: 日常数据存储模块
  * 
@@ -14,7 +14,7 @@ import path from "node:path"
 import { pluginRoot } from "../config/config.js"
 import { gameDay } from "../site/time.js"
 
-const DEFAULT_FILE = path.join(pluginRoot, "data", "daily.json")
+export const DEFAULT_DAILY_DIR = path.join(pluginRoot, "data", "daily")
 const KEEP_DAYS = 7
 const CST_OFFSET = 8 * 3600 * 1000
 const RESET_HOUR_MS = 6 * 3600 * 1000
@@ -246,38 +246,38 @@ export function resolveTaskToken(
   return { status: "miss", token }
 }
 
-/** 创建可注入文件路径的日常清单 Store（便于测试与生产复用） */
-export function createDailyStore(filePath = DEFAULT_FILE) {
-  function loadAll() {
+function safeUserFileName(userId) {
+  const s = String(userId || "").trim().replace(/[^A-Za-z0-9_-]/g, "_")
+  return s || "unknown"
+}
+
+/** 创建按用户拆文件（data/daily/<userId>.json）的日常清单 Store */
+export function createDailyStore(dirPath = DEFAULT_DAILY_DIR) {
+  function userFileOf(userId) {
+    return path.join(dirPath, `${safeUserFileName(userId)}.json`)
+  }
+
+  function loadUser(userId) {
     try {
-      const raw = JSON.parse(fs.readFileSync(filePath, "utf8"))
-      return raw && typeof raw === "object" ? raw : {}
+      const raw = JSON.parse(fs.readFileSync(userFileOf(userId), "utf8"))
+      return normalizeUser(raw)
     } catch {
-      return {}
+      return emptyUser()
     }
   }
 
-  function saveAll(db) {
-    fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`
-    fs.writeFileSync(tmp, JSON.stringify(db, null, 2), "utf8")
-    fs.renameSync(tmp, filePath)
-  }
-
-  function getUser(db, userId) {
-    return normalizeUser(db[String(userId)])
-  }
-
-  function writeUser(db, userId, user, day) {
+  function writeUser(userId, user, day) {
     user.done = pruneDoneHistory(user.done, day)
-    db[String(userId)] = user
-    saveAll(db)
+    const filePath = userFileOf(userId)
+    fs.mkdirSync(dirPath, { recursive: true })
+    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`
+    fs.writeFileSync(tmp, JSON.stringify(user, null, 2), "utf8")
+    fs.renameSync(tmp, filePath)
   }
 
   /** 构建今日日常视图（供卡片渲染与纯文本回退复用） */
   function getView(userId, now = Date.now()) {
-    const db = loadAll()
-    const user = getUser(db, userId)
+    const user = loadUser(userId)
     const day = gameDay(now)
     const todayDone = user.done[day] && typeof user.done[day] === "object" ? user.done[day] : {}
     const ignoredSet = new Set(user.ignored)
@@ -325,8 +325,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
 
   /** 批量标记完成 / 取消完成 */
   function setTasksDone(userId, tokens, doneFlag = true, { now = Date.now(), source = "manual" } = {}) {
-    const db = loadAll()
-    const user = getUser(db, userId)
+    const user = loadUser(userId)
     const day = gameDay(now)
     const ignoredSet = new Set(user.ignored)
     const allTasks = assignTaskCodes(buildUserTasks(user), ignoredSet)
@@ -372,7 +371,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
 
     if (updated.length) {
       user.done = { ...user.done, [day]: dayMap }
-      writeUser(db, userId, user, day)
+      writeUser(userId, user, day)
     }
 
     return {
@@ -386,8 +385,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
 
   /** 长期忽略 / 恢复日常项（跨天持久生效） */
   function setTasksIgnored(userId, tokens, ignoreFlag = true, { now = Date.now() } = {}) {
-    const db = loadAll()
-    const user = getUser(db, userId)
+    const user = loadUser(userId)
     const day = gameDay(now)
     const ignoredSet = new Set(user.ignored)
     const allTasks = assignTaskCodes(buildUserTasks(user), ignoredSet)
@@ -433,7 +431,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
 
     if (updated.length) {
       user.ignored = [...ignoredSet]
-      writeUser(db, userId, user, day)
+      writeUser(userId, user, day)
     }
 
     return {
@@ -449,8 +447,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
   function addCustomTask(userId, rawName, { now = Date.now() } = {}) {
     const name = String(rawName || "").trim().slice(0, 24)
     if (!name) return { ok: false, reason: "名称不能为空" }
-    const db = loadAll()
-    const user = getUser(db, userId)
+    const user = loadUser(userId)
     const day = gameDay(now)
     const all = buildUserTasks(user)
     if (all.some((t) => normKey(t.name) === normKey(name))) {
@@ -461,7 +458,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
     }
     const id = `custom:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`
     user.custom = [...user.custom, { id, name }]
-    writeUser(db, userId, user, day)
+    writeUser(userId, user, day)
     return { ok: true, task: { id, name }, view: getView(userId, now) }
   }
 
@@ -469,8 +466,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
   function removeCustomTask(userId, rawName, { now = Date.now() } = {}) {
     const q = normKey(rawName)
     if (!q) return { ok: false, reason: "请指定要删除的自定义日常名" }
-    const db = loadAll()
-    const user = getUser(db, userId)
+    const user = loadUser(userId)
     const day = gameDay(now)
     const idx = user.custom.findIndex((c) => normKey(c.name) === q)
     if (idx === -1) {
@@ -479,7 +475,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
     const [removed] = user.custom.splice(idx, 1)
     user.ignored = user.ignored.filter((id) => id !== removed.id)
     if (user.done[day]) delete user.done[day][removed.id]
-    writeUser(db, userId, user, day)
+    writeUser(userId, user, day)
     return { ok: true, removed, view: getView(userId, now) }
   }
 
@@ -487,8 +483,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
    * 同步外部状态钩子（米游社签到状态、入住友邻列表、及未来实时便笺扩展项）
    */
   function applyAutoSync(userId, { signDone = null, neighbors = null, extraDoneIds = [] } = {}, { now = Date.now() } = {}) {
-    const db = loadAll()
-    const user = getUser(db, userId)
+    const user = loadUser(userId)
     const day = gameDay(now)
     const dayMap = { ...(user.done[day] || {}) }
     let changed = false
@@ -525,7 +520,7 @@ export function createDailyStore(filePath = DEFAULT_FILE) {
     if (changed) {
       user.done = { ...user.done, [day]: dayMap }
       user.lastSyncAt = new Date(now).toISOString()
-      writeUser(db, userId, user, day)
+      writeUser(userId, user, day)
     }
 
     return {

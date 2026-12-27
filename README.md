@@ -2,7 +2,7 @@
  * @Author: wq154  https://github.com/wq154
  * @Date: 2026-12-21 19:13:50
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-28 00:37:06
+ * @LastEditTime: 2026-12-28 00:48:45
  * @FilePath: /petit-plugin/README.md
  * @Description: 
  * 
@@ -12,7 +12,7 @@
 # petit-plugin · 星布谷地助手
 
 > [!WARNING]
-> **本插件目前正处于早期开发中**，功能与本地数据结构可能随时调整，更新时可能出现不兼容变动。如无紧急需求，请先点个star等待正式发布 `1.0` 版本后再部署使用。
+> **本插件目前正处于早期开发中**，功能与本地数据结构可能随时调整，更新时可能出现不兼容变动。如无紧急需求，请先点个star等待正式发布 `1.0` 版本后再部署使用。有问题或建议可加群 1040597318 交流。
 
 > 本项目基于 [wq154](https://github.com/wq154) 的奠基工作从[wq154/planet-plugin](https://github.com/wq154/planet-plugin)（MIT License）派生并独立演进。
 

@@ -2,7 +2,7 @@
  * @Author: 渔火Arcadia  https://github.com/yhArcadia
  * @Date: 2026-12-26 02:15:48
  * @LastEditors: 渔火Arcadia
- * @LastEditTime: 2026-12-26 23:41:35
+ * @LastEditTime: 2026-12-28 00:50:03
  * @FilePath: /petit-plugin/tests/daily.test.mjs
  * @Description: 日常模块测试
  * 
@@ -25,9 +25,9 @@ import { pluginFooter } from "../src/render/footer.js"
 
 function withTempStore(fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "planet-daily-"))
-  const file = path.join(dir, "daily.json")
+  const dailyDir = path.join(dir, "daily")
   try {
-    return fn(createDailyStore(file), file)
+    return fn(createDailyStore(dailyDir), dailyDir)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
@@ -87,9 +87,11 @@ test("batch matching handles aliases, ambiguity, misses, custom tasks, and 7-day
     const undoCustom = store.setTasksDone("u2", ["买每日种子"], false, { now: day12 })
     assert.deepEqual(undoCustom.updated, ["买每日种子"])
 
-    // 12 天前的打卡记录已被自动清理
-    const persisted = JSON.parse(fs.readFileSync(file, "utf8"))
-    assert.equal(persisted.u2.done["2026-12-10"], undefined)
+    // 12 天前的打卡记录已被自动清理，且按用户独立落盘 data/daily/<userId>.json
+    const userFile = path.join(file, "u2.json")
+    assert.equal(fs.existsSync(userFile), true)
+    const persisted = JSON.parse(fs.readFileSync(userFile, "utf8"))
+    assert.equal(persisted.done["2026-12-10"], undefined)
 
     const delOk = store.removeCustomTask("u2", "买每日种子", { now: day12 })
     assert.equal(delOk.ok, true)
