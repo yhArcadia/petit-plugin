@@ -195,7 +195,6 @@ export function helpCardHtml({ sections = [], version = "0.0.0", statsRow = "", 
   return shell({
     title: "星布谷地",
     small: "帮助",
-    side: `v${version}`,
     scene: "forest",
     body,
     width: 1180,
